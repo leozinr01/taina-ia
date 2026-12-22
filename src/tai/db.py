@@ -1,12 +1,12 @@
 # Banco de dados local (SQLite) dos casos de manutencao.
 # Guarda cada caso com os campos separados + o embedding (coordenadas de significado).
-# Arquivo unico: tai.db, na mesma pasta. 100% local.
+# Arquivo unico: data/tai.db. 100% local.
 
-import sqlite3, os, json, datetime, re, hashlib, secrets
-import ia
+import sqlite3, json, datetime, re, hashlib, secrets
+from . import ai as ia
+from .config import DB_PATH, CASOS_TXT
 
-PASTA = os.path.dirname(os.path.abspath(__file__))
-BD = os.path.join(PASTA, "tai.db")
+BD = str(DB_PATH)
 
 def conectar():
     c = sqlite3.connect(BD)
@@ -352,9 +352,10 @@ def listar_conversas(limite=100):
         return [dict(r) for r in c.execute(
             "SELECT * FROM conversas ORDER BY id DESC LIMIT ?", (limite,))]
 
-# Migra o antigo casos.txt para o banco (roda uma vez).
+# Migra o antigo legacy/casos.txt para o banco (roda uma vez).
 def migrar_do_txt():
-    txt = os.path.join(PASTA, "casos.txt")
+    txt = str(CASOS_TXT)
+    import os
     if not os.path.exists(txt):
         return 0
     blocos = re.split(r"\n(?=CASO\s*\d)", open(txt, encoding="utf-8").read().strip())
@@ -381,8 +382,9 @@ def migrar_do_txt():
         n += 1
     return n
 
-# Rodar direto:  python banco.py          -> cria o banco e migra do txt se estiver vazio
-#                python banco.py listar    -> mostra os casos
+# Manutencao pela linha de comando:
+#   python -m tai.db            -> cria o banco e migra do legacy/casos.txt se estiver vazio
+#   python -m tai.db listar     -> mostra os casos
 if __name__ == "__main__":
     import sys
     iniciar()
@@ -394,6 +396,6 @@ if __name__ == "__main__":
     else:
         if quantidade() == 0:
             n = migrar_do_txt()
-            print(f"Banco criado. Migrei {n} casos do casos.txt.")
+            print(f"Banco criado. Migrei {n} casos do legacy/casos.txt.")
         else:
             print(f"Banco ja tem {quantidade()} casos. Nada a migrar.")
