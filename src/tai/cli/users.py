@@ -1,16 +1,16 @@
 # Cria e lista usuarios pelo terminal (sem tela de cadastro).
 # Uso:
-#   python usuario.py add <usuario> <senha> "<nome>" <papel>
+#   python -m tai.cli.users add <usuario> <senha> "<nome>" <papel>
 #       papel = tecnico  ou  supervisor
-#       ex: python usuario.py add joao 1234 "João Silva" tecnico
-#   python usuario.py list
-#   python usuario.py senha <usuario> <nova_senha>     (troca a senha)
-#   python usuario.py del <usuario>                    (remove o usuario)
-#   python usuario.py empresa <usuario> <empresa_id>   (limita o usuario a uma empresa; use 0 para "ver tudo")
-#   python usuario.py empresas                          (lista as empresas e seus ids)
+#       ex: python -m tai.cli.users add joao 1234 "João Silva" tecnico
+#   python -m tai.cli.users list
+#   python -m tai.cli.users senha <usuario> <nova_senha>     (troca a senha)
+#   python -m tai.cli.users del <usuario>                    (remove o usuario)
+#   python -m tai.cli.users empresa <usuario> <empresa_id>   (limita o usuario a uma empresa; use 0 para "ver tudo")
+#   python -m tai.cli.users empresas                          (lista as empresas e seus ids)
 
 import sys, sqlite3
-import banco
+from .. import db as banco
 
 def main():
     banco.iniciar()
@@ -20,7 +20,7 @@ def main():
 
     if cmd == "add":
         if len(sys.argv) < 6:
-            print("Uso: python usuario.py add <usuario> <senha> \"<nome>\" <tecnico|supervisor>"); return
+            print("Uso: python -m tai.cli.users add <usuario> <senha> \"<nome>\" <tecnico|supervisor>"); return
         usuario, senha, nome, papel = sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5]
         if papel not in ("tecnico", "supervisor"):
             print("Papel deve ser 'tecnico' ou 'supervisor'."); return
@@ -45,7 +45,7 @@ def main():
 
     elif cmd == "empresa":
         if len(sys.argv) < 4:
-            print("Uso: python usuario.py empresa <usuario> <empresa_id>  (0 = ver tudo)"); return
+            print("Uso: python -m tai.cli.users empresa <usuario> <empresa_id>  (0 = ver tudo)"); return
         usuario, eid = sys.argv[2], int(sys.argv[3])
         n = banco.definir_empresa_usuario(usuario, None if eid == 0 else eid)
         print(f"'{usuario}' agora ve {'todas as empresas' if eid==0 else 'a empresa '+str(eid)}." if n
@@ -53,7 +53,7 @@ def main():
 
     elif cmd == "senha":
         if len(sys.argv) < 4:
-            print("Uso: python usuario.py senha <usuario> <nova_senha>"); return
+            print("Uso: python -m tai.cli.users senha <usuario> <nova_senha>"); return
         usuario, nova = sys.argv[2], sys.argv[3]
         with banco.conectar() as c:
             existe = c.execute("SELECT 1 FROM usuarios WHERE usuario=?", (usuario,)).fetchone()
@@ -64,7 +64,7 @@ def main():
 
     elif cmd == "del":
         if len(sys.argv) < 3:
-            print("Uso: python usuario.py del <usuario>"); return
+            print("Uso: python -m tai.cli.users del <usuario>"); return
         usuario = sys.argv[2]
         with banco.conectar() as c:
             cur = c.execute("DELETE FROM usuarios WHERE usuario=?", (usuario,))

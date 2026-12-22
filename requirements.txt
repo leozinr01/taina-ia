@@ -1,0 +1,3 @@
+# Dependencias de runtime (Python). Instale com:  pip install -r requirements.txt
+# Obs.: a IA roda no Ollama (fora do pip) — veja o README.
+pypdf>=4.0

@@ -1,8 +1,8 @@
-# Busca por significado (RAG), agora lendo os casos do banco de dados.
+# Busca por significado (RAG), lendo os casos do banco de dados.
 # Acha so os casos mais parecidos com a pergunta, em vez de mandar todos para a IA.
 
 import math
-import ia, banco
+from . import ai as ia, db as banco
 
 def _cosseno(a, b):
     soma = sum(x*y for x, y in zip(a, b))
@@ -28,7 +28,7 @@ def buscar(pergunta, k=3, segmento=None, empresa_id=None):
     notas.sort(reverse=True, key=lambda x: x[0])
     return [(_id, nota, texto) for nota, _id, texto in notas[:k]]
 
-# Teste:  python busca.py "a injetora esta esquentando"
+# Teste:  python -m tai.search "a injetora esta esquentando"
 if __name__ == "__main__":
     import sys
     banco.iniciar()

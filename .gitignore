@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+
+# Ambientes virtuais
+.venv/
+venv/
+env/
+
+# Banco de dados local (dados mutaveis; nao versionar)
+data/*.db
+
+# Sistema
+.DS_Store
+Thumbs.db
