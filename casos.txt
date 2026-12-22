@@ -1,0 +1,24 @@
+CASO 001 | Máquina: Injetora 02 | Data: 12/03/2026 | Técnico: equipe manutenção
+Defeito: ruído metálico e aquecimento no motor principal.
+Causa: rolamento 6205 desgastado.
+Solução: substituição do rolamento e lubrificação. Problema resolvido no mesmo dia.
+
+CASO 002 | Máquina: Esteira 05 | Data: 28/04/2026 | Técnico: equipe manutenção
+Defeito: esteira travando de forma intermitente.
+Causa: sensor de fim de curso sujo com pó.
+Solução: limpeza do sensor e reaperto do conector. Voltou a funcionar normalmente.
+
+CASO 003 | Máquina: Compressor 01 | Data: 09/06/2026 | Técnico: equipe manutenção
+Defeito: pressão caindo e disjuntor desarmando.
+Causa: filtro de ar entupido forçando o motor.
+Solução: troca do filtro de ar e teste de carga. Pressão normalizou.
+
+CASO 004 | Máquina: Injetora 02 | Data: 15/08/2026 | Técnico: equipe manutenção
+Defeito: vazamento de óleo na base.
+Causa: retentor ressecado.
+Solução: troca do retentor e do óleo. Sem novos vazamentos após o teste.
+
+CASO 005 | Máquina: Bomba 03 | Data: 10/12/2026 | Técnico: equipe manutenção
+Defeito: nao liga, sem nenhum som ao acionar
+Causa: disjuntor interno queimado
+Solução: troca do disjuntor interno e teste de partida
