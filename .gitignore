@@ -14,6 +14,9 @@ env/
 # Banco de dados local (dados mutaveis; nao versionar)
 data/*.db
 
+# Credenciais / configuracao de ambiente (NUNCA versionar)
+.env
+
 # Sistema
 .DS_Store
 Thumbs.db
