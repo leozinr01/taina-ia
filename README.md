@@ -17,8 +17,12 @@ tai-project/
 ├── README.md
 ├── src/tai/                # o pacote da aplicação
 │   ├── __main__.py         # `python -m tai` → sobe o servidor web
-│   ├── config.py           # caminhos e constantes (DB, etc.)
-│   ├── db.py               # camada de banco (SQLite) — todo o SQL mora aqui
+│   ├── config.py           # caminhos, constantes e seleção de backend
+│   ├── db.py               # fachada: escolhe o backend (SQLite ou Postgres)
+│   ├── db_common.py        # lógica de banco independente de backend
+│   ├── db_sqlite.py        # backend SQLite (padrão do protótipo)
+│   ├── db_postgres.py      # backend PostgreSQL (psycopg) — quando houver DATABASE_URL
+│   ├── migrate.py          # `python -m tai.migrate` → copia SQLite → Postgres
 │   ├── search.py           # busca vetorial (RAG) sobre os casos
 │   ├── ai.py               # ponte com a IA local (Ollama)
 │   ├── web/
@@ -56,6 +60,32 @@ pip install -e .            # instala o pacote 'tai' + dependências
 ```
 
 ## Como rodar
+
+### Banco de dados: SQLite (padrão) ou PostgreSQL
+
+Por padrão usa **SQLite** (`data/tai.db`) — zero configuração, ideal para a demo.
+
+Para usar **PostgreSQL** (produção: multiusuário, servidor, concorrência), crie um
+`.env` na raiz (não é versionado):
+
+```
+DATABASE_URL=postgresql://usuario:senha@127.0.0.1:5432/tai
+```
+
+Com `DATABASE_URL` definido, a aplicação passa a usar o Postgres automaticamente.
+Para levar os dados existentes do SQLite para o Postgres (uma vez):
+
+```bash
+pip install -e ".[postgres]"     # instala o driver psycopg
+python -m tai.migrate            # cria o schema e copia os dados (embeddings inclusos)
+```
+
+> **pgvector:** os embeddings ficam em coluna `text` (JSON) e a similaridade é
+> calculada em Python — igual ao SQLite, e suficiente para a escala atual. Quando o
+> `pgvector` estiver instalado no servidor, basta trocar a coluna para `vector(768)` e
+> ordenar por `embedding <=> consulta` no SQL; a API pública não muda.
+
+### Rodar
 
 ```bash
 python -m tai              # sobe o chat em http://localhost:8000

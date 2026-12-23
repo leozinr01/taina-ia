@@ -1,4 +1,5 @@
 # Cria e lista usuarios pelo terminal (sem tela de cadastro).
+# Funciona igual nos dois backends (SQLite ou Postgres) — usa a API do db, nao SQL cru.
 # Uso:
 #   python -m tai.cli.users add <usuario> <senha> "<nome>" <papel>
 #       papel = tecnico  ou  supervisor
@@ -6,10 +7,10 @@
 #   python -m tai.cli.users list
 #   python -m tai.cli.users senha <usuario> <nova_senha>     (troca a senha)
 #   python -m tai.cli.users del <usuario>                    (remove o usuario)
-#   python -m tai.cli.users empresa <usuario> <empresa_id>   (limita o usuario a uma empresa; use 0 para "ver tudo")
+#   python -m tai.cli.users empresa <usuario> <empresa_id>   (limita a uma empresa; 0 = ver tudo)
 #   python -m tai.cli.users empresas                          (lista as empresas e seus ids)
 
-import sys, sqlite3
+import sys
 from .. import db as banco
 
 def main():
@@ -24,15 +25,13 @@ def main():
         usuario, senha, nome, papel = sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5]
         if papel not in ("tecnico", "supervisor"):
             print("Papel deve ser 'tecnico' ou 'supervisor'."); return
-        try:
-            banco.criar_usuario(nome, usuario, senha, papel)
-            print(f"Usuario criado: {usuario} ({papel}) - {nome}")
-        except sqlite3.IntegrityError:
-            print(f"Ja existe um usuario '{usuario}'.")
+        if any(u["usuario"] == usuario for u in banco.listar_usuarios()):
+            print(f"Ja existe um usuario '{usuario}'."); return
+        banco.criar_usuario(nome, usuario, senha, papel)
+        print(f"Usuario criado: {usuario} ({papel}) - {nome}")
 
     elif cmd == "list":
-        with banco.conectar() as c:
-            linhas = c.execute("SELECT usuario, nome, papel, empresa_id FROM usuarios ORDER BY id").fetchall()
+        linhas = banco.listar_usuarios()
         if not linhas:
             print("Nenhum usuario cadastrado.")
         for r in linhas:
@@ -55,20 +54,17 @@ def main():
         if len(sys.argv) < 4:
             print("Uso: python -m tai.cli.users senha <usuario> <nova_senha>"); return
         usuario, nova = sys.argv[2], sys.argv[3]
-        with banco.conectar() as c:
-            existe = c.execute("SELECT 1 FROM usuarios WHERE usuario=?", (usuario,)).fetchone()
-            if not existe:
-                print(f"Usuario '{usuario}' nao encontrado."); return
-            c.execute("UPDATE usuarios SET senha=? WHERE usuario=?", (banco._hash_senha(nova), usuario))
-        print(f"Senha de '{usuario}' atualizada.")
+        if banco.atualizar_senha(usuario, nova):
+            print(f"Senha de '{usuario}' atualizada.")
+        else:
+            print(f"Usuario '{usuario}' nao encontrado.")
 
     elif cmd == "del":
         if len(sys.argv) < 3:
             print("Uso: python -m tai.cli.users del <usuario>"); return
         usuario = sys.argv[2]
-        with banco.conectar() as c:
-            cur = c.execute("DELETE FROM usuarios WHERE usuario=?", (usuario,))
-        print(f"Removido '{usuario}'." if cur.rowcount else f"Usuario '{usuario}' nao encontrado.")
+        print(f"Removido '{usuario}'." if banco.deletar_usuario(usuario)
+              else f"Usuario '{usuario}' nao encontrado.")
 
     else:
         print(__doc__)
