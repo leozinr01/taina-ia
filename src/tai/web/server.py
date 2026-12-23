@@ -6,7 +6,7 @@
 # Usa Ollama (modelos locais) + banco SQLite. Tudo roda local.
 # Rodar:  python -m tai   e abrir http://localhost:8000
 
-import json, secrets, re
+import json, secrets, re, sys, time
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from .. import db as banco, search as busca, ai as ia  # banco de dados, busca (RAG) e IA local
@@ -38,12 +38,30 @@ def identificar_segmento(pergunta):
             return s
     return None
 
-# Sessoes em memoria: token -> usuario logado. (Num sistema real, ficaria no servidor/BD.)
+# Sessoes em memoria: token -> {"u": usuario, "exp": timestamp}. (Num sistema real, ficaria no servidor/BD.)
 SESSOES = {}
+SESSAO_TTL = 12 * 3600          # a sessao expira em 12 h
+
+# Rate limiting do login (por IP): no maximo N falhas numa janela de tempo.
+_LOGIN_FALHAS = {}              # ip -> [timestamps de falhas recentes]
+LOGIN_MAX_FALHAS = 8
+LOGIN_JANELA = 300              # 5 min
+
+# Tamanho maximo do corpo de um POST (protege contra upload/payload gigante -> DoS de memoria).
+MAX_BODY = 25 * 1024 * 1024     # 25 MB (suficiente para PDFs de manual)
 
 # Limites de relevancia: caso (historico) e trecho de manual.
 LIMITE_RELEVANCIA = 0.62
 LIMITE_MANUAL = 0.52
+
+def _login_bloqueado(ip):
+    agora = time.time()
+    recentes = [t for t in _LOGIN_FALHAS.get(ip, []) if agora - t < LOGIN_JANELA]
+    _LOGIN_FALHAS[ip] = recentes
+    return len(recentes) >= LOGIN_MAX_FALHAS
+
+def _registrar_falha_login(ip):
+    _LOGIN_FALHAS.setdefault(ip, []).append(time.time())
 
 def _resposta_manual(pergunta, man):
     # man = lista de (nota, titulo, pagina, trecho). Manda os melhores trechos para a IA.
@@ -110,13 +128,35 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(json.dumps(obj).encode("utf-8"))
 
-    def _usuario(self):
-        # Le o token do cookie e devolve o usuario logado, ou None.
+    def _token(self):
         bruto = self.headers.get("Cookie", "")
         for parte in bruto.split(";"):
             if parte.strip().startswith("sessao="):
-                return SESSOES.get(parte.strip()[7:])
+                return parte.strip()[7:]
         return None
+
+    def _usuario(self):
+        # Le o token do cookie e devolve o usuario logado (se a sessao nao expirou), ou None.
+        tok = self._token()
+        if not tok:
+            return None
+        ent = SESSOES.get(tok)
+        if not ent:
+            return None
+        if time.time() > ent["exp"]:
+            SESSOES.pop(tok, None)
+            return None
+        return ent["u"]
+
+    def _erro_interno(self, e):
+        # Loga o detalhe no servidor, mas devolve mensagem generica (nao vaza interno).
+        print(f"[erro] {self.path}: {e}", file=sys.stderr)
+        self._json({"erro": "Erro interno ao processar a solicitacao."})
+
+    def _pode_mexer(self, usuario, emp_alvo):
+        # Usuario global (empresa_id None) mexe em tudo; os demais, so na sua empresa
+        # (ou em itens sem empresa). Mesma regra da leitura (banco.visivel).
+        return banco.visivel(emp_alvo, usuario.get("empresa_id"))
 
     def do_GET(self):
         if self.path == "/eu":
@@ -131,7 +171,7 @@ class Handler(BaseHTTPRequestHandler):
                      for c in banco.listar() if banco.visivel(c.get("empresa_id"), emp)]
             self._json({"casos": casos}); return
         if self.path == "/conversas":
-            self._json({"conversas": banco.listar_conversas(100)}); return
+            self._json({"conversas": banco.listar_conversas(100, emp)}); return
         if self.path == "/estrutura":
             self._json({"empresas": banco.listar_estrutura(emp)}); return
         if self.path == "/segmentos":
@@ -142,24 +182,40 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(PAGINA.encode("utf-8"))
 
     def do_POST(self):
-        tam = int(self.headers.get("Content-Length", 0))
-        corpo = json.loads(self.rfile.read(tam) or b"{}")
+        # Content-Length confiavel + teto de tamanho (protege contra payload gigante -> DoS).
+        try:
+            tam = int(self.headers.get("Content-Length", 0))
+        except (TypeError, ValueError):
+            self._json({"erro": "Content-Length invalido."}); return
+        if tam < 0 or tam > MAX_BODY:
+            self._json({"erro": "Corpo da requisicao grande demais."}); return
+        try:
+            corpo = json.loads(self.rfile.read(tam) or b"{}")
+        except (ValueError, json.JSONDecodeError):
+            self._json({"erro": "JSON invalido."}); return
+        if not isinstance(corpo, dict):
+            self._json({"erro": "Formato invalido."}); return
+
+        ip = self.client_address[0] if self.client_address else "?"
 
         # --- login / logout nao exigem sessao ---
         if self.path == "/login":
+            if _login_bloqueado(ip):
+                self._json({"ok": False, "erro": "Muitas tentativas. Tente novamente em alguns minutos."}); return
             u = banco.autenticar(corpo.get("usuario",""), corpo.get("senha",""))
             if not u:
+                _registrar_falha_login(ip)
                 self._json({"ok": False, "erro": "Usuário ou senha inválidos."}); return
-            token = secrets.token_hex(24); SESSOES[token] = u
+            _LOGIN_FALHAS.pop(ip, None)   # zera as falhas no login bem-sucedido
+            token = secrets.token_hex(24)
+            SESSOES[token] = {"u": u, "exp": time.time() + SESSAO_TTL}
             self._json({"ok": True, "usuario": u},
                        cookie=f"sessao={token}; Path=/; HttpOnly; SameSite=Lax")
             return
         if self.path == "/logout":
-            u = self._usuario()
-            bruto = self.headers.get("Cookie", "")
-            for parte in bruto.split(";"):
-                if parte.strip().startswith("sessao="):
-                    SESSOES.pop(parte.strip()[7:], None)
+            tok = self._token()
+            if tok:
+                SESSOES.pop(tok, None)
             self._json({"ok": True}, cookie="sessao=; Path=/; Max-Age=0"); return
 
         # --- daqui para baixo, precisa estar logado ---
@@ -172,43 +228,66 @@ class Handler(BaseHTTPRequestHandler):
                 # a maquina e o setor vem do cadastro (pela maquina escolhida); o tecnico, do login
                 maquina_id = corpo.get("maquina_id")
                 maq_nome, setor_nome = corpo.get("maquina",""), corpo.get("setor","")
-                if maquina_id:
-                    m = banco.obter_maquina(int(maquina_id))
-                    if m:
-                        maq_nome, setor_nome = m["nome"], (m.get("setor_nome") or "")
+                mid = int(maquina_id) if maquina_id else None
+                if mid is not None:
+                    m = banco.obter_maquina(mid)
+                    if not m:
+                        self._json({"erro": "Máquina não encontrada."}); return
+                    # so registra em maquina da propria empresa (evita IDOR entre empresas)
+                    if not self._pode_mexer(usuario, banco.empresa_da_maquina(mid)):
+                        self._json({"erro": "Sem permissão para esta máquina."}); return
+                    maq_nome, setor_nome = m["nome"], (m.get("setor_nome") or "")
                 n = banco.inserir(maquina=maq_nome, defeito=corpo.get("defeito",""),
                                   solucao=corpo.get("solucao",""), causa=corpo.get("causa",""),
                                   pecas=corpo.get("pecas",""), tecnico=usuario["nome"],
                                   setor=setor_nome, segmento=corpo.get("segmento",""),
-                                  maquina_id=int(maquina_id) if maquina_id else None)
+                                  maquina_id=mid)
                 self._json({"numero": n})
             except Exception as e:
-                self._json({"erro": str(e)})
+                self._erro_interno(e)
         elif self.path in ("/empresa", "/setor", "/maquina", "/maquina_edit"):
             # cadastro da estrutura: so o supervisor mexe
             if usuario["papel"] != "supervisor":
                 self._json({"erro": "Só o supervisor pode editar o cadastro."}); return
             try:
                 if self.path == "/empresa":
+                    # criar empresa nova e so para supervisor global (sem empresa fixada)
+                    if usuario.get("empresa_id") is not None:
+                        self._json({"erro": "Sem permissão para criar empresas."}); return
                     self._json({"id": banco.criar_empresa(corpo.get("nome","").strip())})
                 elif self.path == "/setor":
-                    self._json({"id": banco.criar_setor(int(corpo.get("empresa_id")),
-                                                        corpo.get("nome","").strip())})
+                    eid = int(corpo.get("empresa_id"))
+                    if not self._pode_mexer(usuario, eid):
+                        self._json({"erro": "Sem permissão para esta empresa."}); return
+                    self._json({"id": banco.criar_setor(eid, corpo.get("nome","").strip())})
                 elif self.path == "/maquina":
-                    self._json({"id": banco.criar_maquina(int(corpo.get("setor_id")),
+                    sid = int(corpo.get("setor_id"))
+                    if not self._pode_mexer(usuario, banco.empresa_do_setor(sid)):
+                        self._json({"erro": "Sem permissão para este setor."}); return
+                    self._json({"id": banco.criar_maquina(sid,
                                 corpo.get("nome","").strip(), corpo.get("codigo","").strip(),
                                 corpo.get("marca","").strip(), corpo.get("modelo","").strip())})
                 else:  # /maquina_edit
-                    banco.atualizar_maquina(int(corpo.get("id")), nome=corpo.get("nome"),
+                    mid = int(corpo.get("id"))
+                    if not banco.maquina_existe(mid):
+                        self._json({"erro": "Máquina não encontrada."}); return
+                    if not self._pode_mexer(usuario, banco.empresa_da_maquina(mid)):
+                        self._json({"erro": "Sem permissão para esta máquina."}); return
+                    banco.atualizar_maquina(mid, nome=corpo.get("nome"),
                                 codigo=corpo.get("codigo"), marca=corpo.get("marca"),
                                 modelo=corpo.get("modelo"))
                     self._json({"ok": True})
             except Exception as e:
-                self._json({"erro": str(e)})
+                self._erro_interno(e)
         elif self.path == "/manual_upload":
             # recebe o PDF em base64, indexa e guarda os trechos
             import base64, tempfile, os as _os
             try:
+                mid = int(corpo.get("maquina_id"))
+                if not banco.maquina_existe(mid):
+                    self._json({"erro": "Máquina não encontrada."}); return
+                if not self._pode_mexer(usuario, banco.empresa_da_maquina(mid)):
+                    self._json({"erro": "Sem permissão para esta máquina."}); return
                 pdf_b64 = corpo.get("pdf", "")
                 if "," in pdf_b64:  # tira o prefixo data:...;base64,
                     pdf_b64 = pdf_b64.split(",", 1)[1]
@@ -217,22 +296,26 @@ class Handler(BaseHTTPRequestHandler):
                 with _os.fdopen(fd, "wb") as fh:
                     fh.write(dados)
                 try:
-                    r = banco.indexar_manual(int(corpo.get("maquina_id")),
-                                             corpo.get("titulo") or "Manual", caminho)
+                    r = banco.indexar_manual(mid, corpo.get("titulo") or "Manual", caminho)
                 finally:
                     _os.remove(caminho)
                 self._json(r)
             except Exception as e:
-                self._json({"erro": str(e)})
+                self._erro_interno(e)
         elif self.path == "/revisar":
             # SO o supervisor pode revisar.
             if usuario["papel"] != "supervisor":
                 self._json({"ok": False, "erro": "Só o supervisor pode revisar."}); return
             try:
-                banco.definir_status(int(corpo.get("id")), "revisado")
+                cid = int(corpo.get("id"))
+                if not banco.obter(cid):
+                    self._json({"ok": False, "erro": "Caso não encontrado."}); return
+                if not self._pode_mexer(usuario, banco.empresa_do_caso(cid)):
+                    self._json({"ok": False, "erro": "Sem permissão para este caso."}); return
+                banco.definir_status(cid, "revisado")
                 self._json({"ok": True})
             except Exception as e:
-                self._json({"ok": False, "erro": str(e)})
+                self._erro_interno(e)
         else:
             try:
                 pergunta = corpo.get("pergunta","")
@@ -240,10 +323,12 @@ class Handler(BaseHTTPRequestHandler):
                 f = res.get("fonte")
                 achou = bool(f) or bool(res.get("fonte_manual"))
                 banco.registrar_conversa(usuario["nome"], pergunta, res.get("resposta",""),
-                                         achou, f["numero"] if f else None)
+                                         achou, f["numero"] if f else None,
+                                         empresa_id=usuario.get("empresa_id"))
                 self._json(res)
             except Exception as e:
-                self._json({"resposta": "Erro: " + str(e), "fonte": None})
+                print(f"[erro] /perguntar: {e}", file=sys.stderr)
+                self._json({"resposta": "Erro interno ao consultar.", "fonte": None})
     def log_message(self, *a): pass
 
 def main():

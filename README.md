@@ -61,12 +61,16 @@ pip install -e .            # instala o pacote 'tai' + dependências
 python -m tai              # sobe o chat em http://localhost:8000
 ```
 
-Usuários de demonstração (criados na primeira execução):
+Na **primeira execução** (banco vazio), são criados dois usuários de demonstração
+(`tecnico` e `supervisor`) com **senha aleatória**, impressa **uma única vez no console**
+— anote. Para trocar depois:
 
-| Usuário      | Senha | Papel      |
-|--------------|-------|------------|
-| `tecnico`    | `123` | Técnico    |
-| `supervisor` | `123` | Supervisor |
+```bash
+python -m tai.cli.users senha tecnico <nova_senha>
+```
+
+> Não há senha fixa no código (o repositório é público). Um usuário pode ser tornado
+> "global" (enxerga todas as empresas) com `python -m tai.cli.users empresa <usuario> 0`.
 
 ## Linha de comando (usuários)
 

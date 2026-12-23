@@ -68,6 +68,8 @@ def iniciar():
         # casos ganham vinculo com a maquina e o segmento
         _add_col(c, "casos", "maquina_id", "INTEGER")
         _add_col(c, "casos", "segmento", "TEXT")
+        # conversas guardam a empresa de quem perguntou (para filtrar por empresa)
+        _add_col(c, "conversas", "empresa_id", "INTEGER")
     iniciar_usuarios()
     semear_usuarios()
     semear_segmentos()
@@ -110,23 +112,41 @@ def definir_empresa_usuario(usuario, empresa_id):
         cur = c.execute("UPDATE usuarios SET empresa_id=? WHERE usuario=?", (empresa_id, usuario))
         return cur.rowcount
 
+# Hash "descartavel" usado quando o usuario nao existe, para o login gastar
+# o mesmo tempo (PBKDF2) de quando existe — evita enumerar usuarios pelo tempo de resposta.
+_HASH_FALSO = _hash_senha("x")
+
 def autenticar(usuario, senha):
     with conectar() as c:
         r = c.execute("SELECT * FROM usuarios WHERE usuario=?", (usuario,)).fetchone()
-    if r and _confere_senha(senha, r["senha"]):
+    if r is None:
+        _confere_senha(senha, _HASH_FALSO)   # gasta o mesmo tempo mesmo sem usuario
+        return None
+    if _confere_senha(senha, r["senha"]):
         return {"id": r["id"], "nome": r["nome"], "usuario": r["usuario"],
                 "papel": r["papel"], "empresa_id": r["empresa_id"]}
     return None
 
 def semear_usuarios():
-    # Cria dois usuarios de demonstracao, se ainda nao existir nenhum.
+    # Cria dois usuarios de demonstracao com SENHA ALEATORIA, se ainda nao existir nenhum.
+    # Nunca embute senha fixa no codigo (o repositorio e publico). A senha e mostrada
+    # UMA vez no console; anote-a (ou troque depois com `python -m tai.cli.users senha`).
     with conectar() as c:
         n = c.execute("SELECT COUNT(*) FROM usuarios").fetchone()[0]
-    if n == 0:
-        criar_usuario("João (Técnico)", "tecnico", "123", "tecnico")
-        criar_usuario("Marina (Supervisora)", "supervisor", "123", "supervisor")
-        return True
-    return False
+    if n != 0:
+        return None
+    criados = []
+    for nome, login, papel in [("João (Técnico)", "tecnico", "tecnico"),
+                               ("Marina (Supervisora)", "supervisor", "supervisor")]:
+        senha = secrets.token_urlsafe(9)
+        criar_usuario(nome, login, senha, papel)
+        criados.append((login, senha, papel))
+    print("=" * 56)
+    print(" Usuarios de demonstracao criados (anote — so aparece agora):")
+    for login, senha, papel in criados:
+        print(f"   {login:<12} senha: {senha:<16} ({papel})")
+    print("=" * 56)
+    return criados
 
 # ---------- estrutura: empresas / setores / maquinas / segmentos ----------
 
@@ -312,6 +332,31 @@ def obter(id):
         r = c.execute("SELECT * FROM casos WHERE id=?", (id,)).fetchone()
         return dict(r) if r else None
 
+# ---------- dono por empresa (para checar permissao nas escritas) ----------
+# Retornam o empresa_id a que o item pertence (ou None se sem empresa / inexistente).
+
+def empresa_do_setor(setor_id):
+    with conectar() as c:
+        r = c.execute("SELECT empresa_id FROM setores WHERE id=?", (setor_id,)).fetchone()
+    return r["empresa_id"] if r else None
+
+def empresa_da_maquina(maquina_id):
+    with conectar() as c:
+        r = c.execute("""SELECT s.empresa_id AS e FROM maquinas m
+                         LEFT JOIN setores s ON s.id=m.setor_id WHERE m.id=?""", (maquina_id,)).fetchone()
+    return r["e"] if r else None
+
+def empresa_do_caso(caso_id):
+    with conectar() as c:
+        r = c.execute("""SELECT s.empresa_id AS e FROM casos c
+                         LEFT JOIN maquinas m ON m.id=c.maquina_id
+                         LEFT JOIN setores s ON s.id=m.setor_id WHERE c.id=?""", (caso_id,)).fetchone()
+    return r["e"] if r else None
+
+def maquina_existe(maquina_id):
+    with conectar() as c:
+        return c.execute("SELECT 1 FROM maquinas WHERE id=?", (maquina_id,)).fetchone() is not None
+
 def definir_status(id, status):
     with conectar() as c:
         c.execute("UPDATE casos SET status=? WHERE id=?", (status, id))
@@ -339,18 +384,22 @@ def resumo():
         sem_resp = c.execute("SELECT COUNT(*) FROM conversas WHERE achou=0").fetchone()[0]
     return {"casos": total, "maquinas": maquinas, "revisados": revisados, "sem_resposta": sem_resp}
 
-def registrar_conversa(usuario, pergunta, resposta, achou, caso_id=None):
+def registrar_conversa(usuario, pergunta, resposta, achou, caso_id=None, empresa_id=None):
     import datetime as _dt
     with conectar() as c:
-        c.execute("""INSERT INTO conversas(usuario,pergunta,resposta,achou,caso_id,criado_em)
-                     VALUES (?,?,?,?,?,?)""",
-                  (usuario, pergunta, resposta, 1 if achou else 0, caso_id,
+        c.execute("""INSERT INTO conversas(usuario,pergunta,resposta,achou,caso_id,empresa_id,criado_em)
+                     VALUES (?,?,?,?,?,?,?)""",
+                  (usuario, pergunta, resposta, 1 if achou else 0, caso_id, empresa_id,
                    _dt.datetime.now().isoformat(timespec="seconds")))
 
-def listar_conversas(limite=100):
+def listar_conversas(limite=100, empresa_id=None):
+    # empresa_id None (usuario global) ve tudo; senao, so da sua empresa (ou sem empresa).
     with conectar() as c:
-        return [dict(r) for r in c.execute(
+        rows = [dict(r) for r in c.execute(
             "SELECT * FROM conversas ORDER BY id DESC LIMIT ?", (limite,))]
+    if empresa_id is not None:
+        rows = [r for r in rows if visivel(r.get("empresa_id"), empresa_id)]
+    return rows
 
 # Migra o antigo legacy/casos.txt para o banco (roda uma vez).
 def migrar_do_txt():
