@@ -415,7 +415,7 @@ async function carregarCadastro(){
   let est;
   try{est=(await (await fetch('/estrutura')).json()).empresas;}catch(e){alvo.innerHTML='<p style="color:#8aa0bd">Erro ao carregar.</p>';return;}
   let h = sup ? '' : '<p class="aviso">Só o supervisor pode adicionar ou editar. Você está vendo o cadastro.</p>';
-  if(sup) h+=`<div class="addrow"><input id="ce-nome" placeholder="Nova empresa..."><button class="send sm" onclick="addEmpresa()">+ Empresa</button></div>`;
+  if(sup) h+=`<div class="addrow"><input id="ce-nome" placeholder="Nova empresa..."><button class="send sm" data-act="add-empresa">+ Empresa</button></div>`;
   est.forEach(e=>{
     h+=`<div class="empbloco"><div class="emph">${esc(e.nome)}</div>`;
     (e.setores||[]).forEach(s=>{
@@ -423,27 +423,39 @@ async function carregarCadastro(){
       (s.maquinas||[]).forEach(m=>{
         const info=[m.codigo,m.marca,m.modelo].filter(Boolean).join(' · ')||'sem marca/modelo';
         h+=`<div class="maqrow" id="mq-${m.id}"><div class="mi"><b>${esc(m.nome)}</b><span class="mm">${esc(info)}</span></div>`;
-        if(sup) h+=`<button class="link" onclick="editMaq(${m.id},'${atrib(m.nome)}','${atrib(m.codigo)}','${atrib(m.marca)}','${atrib(m.modelo)}')">editar</button>`;
+        // Dados vao em data-* (contexto de atributo, nunca executados como JS) e sao lidos via dataset — evita XSS.
+        if(sup) h+=`<button class="link" data-act="edit" data-id="${m.id}" data-nome="${atrib(m.nome)}" data-codigo="${atrib(m.codigo)}" data-marca="${atrib(m.marca)}" data-modelo="${atrib(m.modelo)}">editar</button>`;
         h+=`</div>`;
       });
-      if(sup) h+=`<div class="addrow"><input id="cm-${s.id}" placeholder="Nova máquina"><input id="ck-${s.id}" placeholder="código"><input id="cmar-${s.id}" placeholder="marca"><input id="cmod-${s.id}" placeholder="modelo"><button class="send sm" onclick="addMaquina(${s.id})">+ Máquina</button></div>`;
+      if(sup) h+=`<div class="addrow"><input id="cm-${s.id}" placeholder="Nova máquina"><input id="ck-${s.id}" placeholder="código"><input id="cmar-${s.id}" placeholder="marca"><input id="cmod-${s.id}" placeholder="modelo"><button class="send sm" data-act="add-maquina" data-id="${s.id}">+ Máquina</button></div>`;
       h+=`</div>`;
     });
-    if(sup) h+=`<div class="addrow" style="margin-left:8px"><input id="cs-${e.id}" placeholder="Novo setor..."><button class="send sm" onclick="addSetor(${e.id})">+ Setor</button></div>`;
+    if(sup) h+=`<div class="addrow" style="margin-left:8px"><input id="cs-${e.id}" placeholder="Novo setor..."><button class="send sm" data-act="add-setor" data-id="${e.id}">+ Setor</button></div>`;
     h+=`</div>`;
   });
   alvo.innerHTML = h || '<p style="color:#8aa0bd">Nenhuma empresa cadastrada.</p>';
+  // Um unico handler delegado trata todos os botoes (inclusive os criados ao editar).
+  alvo.onclick=(ev)=>{
+    const t=ev.target.closest('button[data-act]');if(!t)return;
+    const act=t.dataset.act,id=t.dataset.id;
+    if(act==='add-empresa')addEmpresa();
+    else if(act==='add-setor')addSetor(id);
+    else if(act==='add-maquina')addMaquina(id);
+    else if(act==='edit')editMaq(t);
+    else if(act==='save')salvarMaq(id);
+  };
 }
 async function addEmpresa(){const n=document.getElementById('ce-nome').value.trim();if(!n)return;await postJSON('/empresa',{nome:n});carregarCadastro();carregarEstrutura();}
 async function addSetor(eid){const el=document.getElementById('cs-'+eid);const n=el.value.trim();if(!n)return;await postJSON('/setor',{empresa_id:eid,nome:n});carregarCadastro();carregarEstrutura();}
 async function addMaquina(sid){const n=document.getElementById('cm-'+sid).value.trim();if(!n)return;
   await postJSON('/maquina',{setor_id:sid,nome:n,codigo:document.getElementById('ck-'+sid).value.trim(),marca:document.getElementById('cmar-'+sid).value.trim(),modelo:document.getElementById('cmod-'+sid).value.trim()});
   carregarCadastro();carregarEstrutura();}
-function editMaq(id,nome,codigo,marca,modelo){
+function editMaq(btn){
+  const id=btn.dataset.id;
   const row=document.getElementById('mq-'+id);if(!row)return;
   row.querySelector('.mi').style.display='none';const lk=row.querySelector('.link');if(lk)lk.style.display='none';
   const ed=document.createElement('div');ed.className='edit';
-  ed.innerHTML=`<input id="em-n-${id}" value="${atrib(nome)}" placeholder="nome"><input id="em-c-${id}" value="${atrib(codigo)}" placeholder="código"><input id="em-mar-${id}" value="${atrib(marca)}" placeholder="marca"><input id="em-mod-${id}" value="${atrib(modelo)}" placeholder="modelo"><button class="send sm" onclick="salvarMaq(${id})">Salvar</button>`;
+  ed.innerHTML=`<input id="em-n-${id}" value="${atrib(btn.dataset.nome)}" placeholder="nome"><input id="em-c-${id}" value="${atrib(btn.dataset.codigo)}" placeholder="código"><input id="em-mar-${id}" value="${atrib(btn.dataset.marca)}" placeholder="marca"><input id="em-mod-${id}" value="${atrib(btn.dataset.modelo)}" placeholder="modelo"><button class="send sm" data-act="save" data-id="${id}">Salvar</button>`;
   row.appendChild(ed);
 }
 async function salvarMaq(id){
