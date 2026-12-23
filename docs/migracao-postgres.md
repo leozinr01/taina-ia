@@ -2,6 +2,14 @@
 
 > Documento para retomar em outro chat. Resume o estado atual e os passos da migração.
 
+> **STATUS (2026-12-23): migração implementada.** Backend duplo pronto
+> (`db_sqlite`/`db_postgres`, selecionado por `DATABASE_URL`); dados migrados para o
+> Postgres local (banco `tai`) com `python -m tai.migrate`. Paridade testada: login,
+> estrutura, casos, manuais, conversas e consulta RAG ponta a ponta.
+> **Pendência:** `pgvector` não está instalado no servidor (PostgreSQL 18 no Windows),
+> então a similaridade segue em Python (passos 3/6 abaixo ficam para quando a extensão
+> for instalada — ver nota no README).
+
 ## Objetivo
 Trocar o banco local (SQLite, arquivo `tai.db`) por **PostgreSQL** (servidor de verdade), para:
 - aguentar **vários usuários ao mesmo tempo** (SQLite trava em escrita concorrente);
