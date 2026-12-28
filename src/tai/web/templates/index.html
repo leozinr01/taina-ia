@@ -259,6 +259,77 @@
     .hero{flex-direction:column;align-items:flex-start;gap:10px}
     .reg-dupla{flex-direction:column!important;gap:0!important}
   }
+
+  /* ================= REDESIGN: escuro mais limpo (estilo Claude) ================= */
+  :root{
+    --c-bg:#1c1d21;--c-side:#161719;--c-surface:#24262b;--c-raised:#2a2d33;
+    --c-text:#e7e9ee;--c-mut:#9aa3af;--c-line:#2e3138;--c-accent:#3b82f6;--c-accent-d:#2f6bff;
+  }
+  body{background:var(--c-bg)!important;padding:0}
+  .app{width:100vw;height:100vh;max-width:none;border-radius:0;box-shadow:none;background:var(--c-bg)}
+  /* ---- barra lateral mais discreta ---- */
+  .side{width:264px;background:var(--c-side);border-right:1px solid var(--c-line);padding:16px 12px}
+  .brand{padding:4px 6px 16px}.brand b{font-size:14px}.brand span{color:var(--c-mut)}
+  .logo{background:rgba(255,255,255,.06)}
+  .stat{background:transparent;border:1px solid var(--c-line);border-radius:12px;padding:12px;margin-bottom:8px}
+  .stat .n{font-size:22px}.stat .l,.ms .ml{color:var(--c-mut)}
+  .ms{background:transparent;border:1px solid var(--c-line)}
+  .navlabel{color:#6b7280;letter-spacing:1.4px}
+  .nav{gap:3px}
+  .navb{color:#c4c9d2;border-radius:9px;padding:10px 12px;font-size:13.5px;transition:background .12s}
+  .navb svg{opacity:.85}
+  .navb:hover:not(.on){background:rgba(255,255,255,.05)}
+  .navb.on{background:rgba(59,130,246,.15);color:#fff;box-shadow:inset 3px 0 0 var(--c-accent)}
+  .userbox{border-top-color:var(--c-line)}.userbox .up{color:var(--c-mut)}
+  .userbox .sair{background:rgba(255,255,255,.06);color:#c4c9d2}
+  .userbox .sair:hover{background:rgba(255,255,255,.1)}
+  .side .pe{color:var(--c-mut)}.side .pe svg{stroke:#49d98a}
+  /* ---- area principal ---- */
+  .main{background:var(--c-bg);color:var(--c-text)}
+  .topbar{background:transparent;border-bottom:1px solid var(--c-line);padding:14px 24px}
+  .topbar h2{color:var(--c-text);font-size:15px;font-weight:600}
+  .topbar .d{color:var(--c-mut)}
+  /* ---- conversa: coluna central estreita, respiro ---- */
+  #chat{padding:26px 20px;gap:22px}
+  .row{max-width:740px;width:100%;margin:0 auto;gap:12px;align-self:center;align-items:flex-start}
+  .row.eu{flex-direction:row-reverse}
+  .av{width:28px;height:28px;font-size:10px}
+  .av.ia{background:var(--c-accent-d)}
+  .row.eu .av{display:none}
+  .col{gap:10px}
+  /* IA sem caixa (so texto); usuario com bolha discreta */
+  .ia .bubble{background:transparent;border:0;box-shadow:none;padding:2px 0;font-size:14.5px;line-height:1.62;color:var(--c-text)}
+  .ia .bubble.naosei{background:transparent;border:0;border-left:3px solid var(--warn);border-radius:0;padding:2px 0 2px 12px;color:#e6b980}
+  .eu .bubble{background:var(--c-raised);color:var(--c-text);border:0;border-radius:16px;border-bottom-right-radius:6px;padding:11px 15px;font-size:14px;box-shadow:none}
+  .ia .bubble.md{white-space:normal}
+  /* estado inicial / hero mais leve */
+  .hero{background:transparent;border:1px solid var(--c-line);border-radius:16px;padding:18px 20px;max-width:740px;margin:0 auto 2px}
+  .hero .hl{background:rgba(59,130,246,.14)}
+  .hero h3{font-size:16px}.hero p{color:var(--c-mut);font-size:12.5px}
+  .hero .ia-pill{color:#8fb4ff}
+  /* sugestoes alinhadas a coluna */
+  .sugs{max-width:780px;margin:0 auto;width:100%;padding:2px 20px 14px}
+  .sug{background:var(--c-surface);border:1px solid var(--c-line);color:#c4c9d2;border-radius:999px;padding:7px 13px}
+  .sug:hover{background:var(--c-raised);color:#fff;border-color:#3a3e46}
+  /* composer suave e centralizado */
+  form.barra{background:transparent;border-top:1px solid var(--c-line);padding:14px 20px 18px}
+  form.barra{max-width:780px;margin:0 auto;width:100%}
+  .barra input{background:var(--c-surface);border:1px solid var(--c-line);color:var(--c-text);border-radius:14px;padding:14px 16px}
+  .barra input::placeholder{color:#6b7280}
+  .barra input:focus{border-color:var(--c-accent);box-shadow:0 0 0 3px rgba(59,130,246,.15)}
+  button.send{background:var(--c-accent);border-radius:12px}
+  button.send:hover{background:var(--c-accent-d)}
+  /* cartao-fonte e "pensando" mais sobrios */
+  .caso{background:var(--c-surface);border-color:var(--c-line)}
+  .caso .cf{border-top-color:var(--c-line)}
+  .pensando{background:transparent;border:0;padding:6px 0}
+  /* mobile: coluna volta a ocupar tudo */
+  @media(max-width:720px){
+    #chat{padding:16px}
+    .row{max-width:100%}
+    form.barra{padding:12px;padding-bottom:max(12px,env(safe-area-inset-bottom))}
+    .sugs{padding:2px 16px 10px}
+  }
 </style></head>
 <body>
   <div class="overlay" id="overlay">
