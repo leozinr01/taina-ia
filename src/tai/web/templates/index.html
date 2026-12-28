@@ -386,6 +386,18 @@
   @media(max-width:720px){
     #casos,#perguntas{max-width:100%}
   }
+
+  /* ---- stats compactos + secoes do menu ---- */
+  .statrow{display:flex;gap:8px;margin-bottom:18px}
+  .st{flex:1;text-align:center;border:1px solid var(--c-line);border-radius:10px;padding:9px 4px}
+  .stn{font-size:18px;font-weight:700;color:var(--c-text);line-height:1}
+  .stl{font-size:10px;color:var(--c-mut);margin-top:3px}
+  .nav .navlabel{padding:2px 10px 6px;margin-top:13px;color:#6b7280}
+  .nav .navlabel:first-child{margin-top:2px}
+  @media(max-width:720px){
+    .statrow{display:none}
+    .nav .navlabel{display:none}
+  }
 </style></head>
 <body>
   <div class="overlay" id="overlay">
@@ -420,19 +432,21 @@
         <div class="logo"><svg viewBox="0 0 24 24"><circle cx="6.5" cy="8" r="2.2"/><circle cx="17.5" cy="8" r="2.2"/><circle cx="12" cy="16.5" r="2.6"/><path d="M8.6 8.9 L15.4 8.9 M8 9.9 L10.6 14.4 M16 9.9 L13.4 14.4"/></svg></div>
         <div><b>TAI Project</b><span>IA de Manutenção</span></div>
       </div>
-      <div class="stat"><div class="n" id="stat-n">—</div><div class="l">casos na memória</div></div>
-      <div class="ministats">
-        <div class="ms"><div class="mn" id="stat-maq">—</div><div class="ml">máquinas</div></div>
-        <div class="ms"><div class="mn" id="stat-rev">—</div><div class="ml">revisados</div></div>
+      <div class="statrow">
+        <div class="st"><div class="stn" id="stat-n">—</div><div class="stl">casos</div></div>
+        <div class="st"><div class="stn" id="stat-maq">—</div><div class="stl">máquinas</div></div>
+        <div class="st"><div class="stn" id="stat-rev">—</div><div class="stl">revisados</div></div>
       </div>
-      <div class="navlabel">MENU</div>
-      <nav class="nav">
-        <button class="navb on" data-p="pane-chat"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg><span>Consultar</span></button>
-        <button class="navb" data-p="pane-reg"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>Registrar</span></button>
+      <nav class="nav" aria-label="Menu principal">
+        <div class="navlabel">Atendimento</div>
+        <button class="navb on" data-p="pane-chat"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg><span>Assistente</span></button>
+        <button class="navb" data-p="pane-reg"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>Registrar caso</span></button>
+        <div class="navlabel">Conhecimento</div>
         <button class="navb" data-p="pane-casos"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg><span>Casos</span></button>
-        <button class="navb" data-p="pane-perguntas"><svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span>Perguntas</span></button>
         <button class="navb" data-p="pane-manuais"><svg viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg><span>Manuais</span></button>
-        <button class="navb" data-p="pane-cadastro"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg><span>Cadastro</span></button>
+        <div class="navlabel">Gestão</div>
+        <button class="navb" data-p="pane-perguntas"><svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span>Perguntas</span></button>
+        <button class="navb" data-p="pane-cadastro"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg><span>Máquinas</span></button>
       </nav>
       <div class="userbox" id="userbox">
         <div class="u"><div class="ua" id="u-ini">?</div><div><div class="un" id="u-nome">—</div><div class="up" id="u-papel"></div></div></div>
@@ -442,7 +456,7 @@
     </aside>
 
     <div class="main">
-      <div class="topbar"><h2 id="titulo">Consultar</h2><span class="d"><span class="dot"></span>IA local online</span></div>
+      <div class="topbar"><h2 id="titulo">Assistente</h2><span class="d"><span class="dot"></span>IA local online</span></div>
 
       <div class="pane on" id="pane-chat">
         <div id="chat" role="log" aria-live="polite" aria-atomic="false" aria-label="Conversa com o assistente">
@@ -515,7 +529,7 @@
   </div>
 <script>
 const chat=document.getElementById('chat'),f=document.getElementById('f'),p=document.getElementById('p'),b=document.getElementById('b'),sugs=document.getElementById('sugs');
-const titulos={'pane-chat':'Consultar','pane-reg':'Registrar atendimento','pane-casos':'Casos registrados','pane-perguntas':'Perguntas','pane-manuais':'Manuais','pane-cadastro':'Cadastro — Empresas, setores e máquinas'};
+const titulos={'pane-chat':'Assistente','pane-reg':'Registrar caso','pane-casos':'Casos registrados','pane-perguntas':'Perguntas dos técnicos','pane-manuais':'Manuais','pane-cadastro':'Máquinas, setores e empresas'};
 document.querySelectorAll('.navb').forEach(t=>t.onclick=()=>{
   document.querySelectorAll('.navb').forEach(x=>x.classList.remove('on'));t.classList.add('on');
   document.querySelectorAll('.pane').forEach(x=>x.classList.remove('on'));
