@@ -393,6 +393,24 @@
   @media(max-width:720px){
     .nav .navlabel{display:none}
   }
+
+  /* ---- login harmonizado com o tema escuro ---- */
+  .overlay{background:radial-gradient(1200px 600px at 50% -10%,#232633,var(--c-bg))}
+  .login{background:var(--c-side);border:1px solid var(--c-line);border-radius:18px;box-shadow:0 30px 80px rgba(0,0,0,.55)}
+  .promo{background:linear-gradient(165deg,#121a2b,#172641);border-right:1px solid var(--c-line)}
+  .promo .logo{background:rgba(255,255,255,.08)}
+  .promo .marca{color:#8fb4ff}
+  .formside{background:var(--c-side)}
+  .formside h3{color:var(--c-text)}
+  .formside .oi{color:var(--c-mut)}
+  .login label{color:var(--c-text)}
+  .login input{background:var(--c-surface);border:1px solid var(--c-line);color:var(--c-text);border-radius:12px;padding:13px 15px}
+  .login input::placeholder{color:#6b7280}
+  .login input:focus{border-color:var(--c-accent);box-shadow:0 0 0 3px rgba(59,130,246,.15)}
+  .pwrap .olho{color:var(--c-mut)}
+  .login .erro{background:rgba(239,68,68,.12);border:1px solid rgba(239,68,68,.32);color:#f1a7a7}
+  .login .dica{background:var(--c-surface);border:1px solid var(--c-line);color:var(--c-mut)}
+  #l-btn{background:var(--c-accent)}#l-btn:hover{background:var(--c-accent-d)}
 </style></head>
 <body>
   <div class="overlay" id="overlay">
