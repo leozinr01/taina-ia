@@ -6,17 +6,13 @@
 # Usa Ollama (modelos locais) + banco SQLite. Tudo roda local.
 # Rodar:  python -m tai   e abrir http://localhost:8000
 
-import json, secrets, re, sys, time
+import json, secrets, sys, time
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from .. import db as banco, search as busca, ai as ia  # banco de dados, busca (RAG) e IA local
 
 # A pagina (HTML/CSS/JS) mora num template separado.
 PAGINA = (Path(__file__).resolve().parent / "templates" / "index.html").read_text(encoding="utf-8")
-
-def _nao_ajuda(resp):
-    # True quando a resposta do historico nao resolve (ai vale ir pro manual)
-    return bool(re.search(r"n[ãa]o h[áa]|nenhum|n[ãa]o encontr|n[ãa]o sei|sem informa", resp, re.I))
 
 def identificar_segmento(pergunta):
     # A IA classifica a pergunta numa disciplina (pneumatica, eletrica, ...).
@@ -63,61 +59,61 @@ def _login_bloqueado(ip):
 def _registrar_falha_login(ip):
     _LOGIN_FALHAS.setdefault(ip, []).append(time.time())
 
-def _resposta_manual(pergunta, man):
-    # man = lista de (nota, titulo, pagina, trecho). Manda os melhores trechos para a IA.
+def _prompt_caso(pergunta, achados):
+    trechos = "\n\n".join(texto for _id, nota, texto in achados)
+    return (
+        "Voce e um assistente de manutencao. Responda SOMENTE com base nos casos abaixo. "
+        "Resuma em 1 ou 2 frases o que foi feito, citando o numero do CASO. "
+        "Se os casos nao respondem a pergunta, diga: 'sem informacao nos casos'. "
+        "Nunca invente. Responda em portugues, curto.\n\n"
+        f"CASOS ENCONTRADOS:\n{trechos}\n\n"
+        f"PERGUNTA DO TECNICO: {pergunta}\n\nRESPOSTA:"
+    )
+
+def _prompt_manual(pergunta, man):
     blocos = "\n\n".join(f"[{t} · pág {p}]\n{tx}" for (_n, t, p, tx) in man[:3])
-    prompt = (
+    return (
         "Voce e um assistente de manutencao. Responda à pergunta USANDO SO os trechos de manual abaixo. "
         "Deixe claro que a informacao veio do manual. Se os trechos nao respondem, diga que nao encontrou. "
         "Responda em portugues, curto.\n\n"
         f"TRECHOS DO MANUAL:\n{blocos}\n\n"
         f"PERGUNTA: {pergunta}\n\nRESPOSTA:"
     )
-    resposta = ia.responder(prompt)
-    nota, titulo, pagina, trecho = man[0]
-    fonte_manual = {"titulo": titulo, "pagina": pagina, "trecho": trecho, "nota": nota}
-    return resposta, fonte_manual
 
-def perguntar_ia(pergunta, empresa_id=None):
-    seg = identificar_segmento(pergunta)               # IA identifica a disciplina
-    achados = busca.buscar(pergunta, k=3, segmento=seg, empresa_id=empresa_id)  # historico da empresa
-    man = banco.buscar_manual(pergunta, k=3, empresa_id=empresa_id)             # manuais da empresa
+def preparar_consulta(pergunta, empresa_id=None):
+    # Faz a RECUPERACAO (segmento + busca no historico e nos manuais) e DECIDE a fonte,
+    # devolvendo o 'prompt' a ser gerado (ou uma resposta fixa). A geracao do texto fica
+    # separada, para poder ser transmitida (streaming).
+    seg = identificar_segmento(pergunta)
+    achados = busca.buscar(pergunta, k=3, segmento=seg, empresa_id=empresa_id)
+    man = banco.buscar_manual(pergunta, k=3, empresa_id=empresa_id)
     tem_caso = bool(achados) and achados[0][1] >= LIMITE_RELEVANCIA
     tem_manual = bool(man) and man[0][0] >= LIMITE_MANUAL
 
-    # 1. HISTORICO PRIMEIRO
     if tem_caso:
-        trechos = "\n\n".join(texto for _id, nota, texto in achados)
-        prompt = (
-            "Voce e um assistente de manutencao. Responda SOMENTE com base nos casos abaixo. "
-            "Resuma em 1 ou 2 frases o que foi feito, citando o numero do CASO. "
-            "Se os casos nao respondem a pergunta, diga: 'sem informacao nos casos'. "
-            "Nunca invente. Responda em portugues, curto.\n\n"
-            f"CASOS ENCONTRADOS:\n{trechos}\n\n"
-            f"PERGUNTA DO TECNICO: {pergunta}\n\nRESPOSTA:"
-        )
-        resposta = ia.responder(prompt)
         f = banco.obter(achados[0][0])
         fonte = {"numero": f["id"], "maquina": f["maquina"], "data": f["data"],
                  "defeito": f["defeito"], "causa": f["causa"], "pecas": f["pecas"],
                  "solucao": f["solucao"], "tecnico": f["tecnico"],
                  "setor": f["setor"], "status": f["status"], "nota": achados[0][1]} if f else None
-        # O historico resolveu? entao fica no historico.
-        if not _nao_ajuda(resposta):
-            return {"resposta": resposta, "fonte": fonte, "fonte_manual": None, "segmento": seg}
-        # Historico nao resolveu -> cai pro manual (se houver).
-        if tem_manual:
-            resposta_m, fonte_manual = _resposta_manual(pergunta, man)
-            return {"resposta": resposta_m, "fonte": None, "fonte_manual": fonte_manual, "segmento": seg}
-        return {"resposta": resposta, "fonte": fonte, "fonte_manual": None, "segmento": seg}
+        return {"segmento": seg, "fonte": fonte, "fonte_manual": None,
+                "prompt": _prompt_caso(pergunta, achados), "resposta": None}
 
-    # 2. SEM CASO: vai direto no manual
     if tem_manual:
-        resposta_m, fonte_manual = _resposta_manual(pergunta, man)
-        return {"resposta": resposta_m, "fonte": None, "fonte_manual": fonte_manual, "segmento": seg}
+        nota, titulo, pagina, trecho = man[0]
+        fonte_manual = {"titulo": titulo, "pagina": pagina, "trecho": trecho, "nota": nota}
+        return {"segmento": seg, "fonte": None, "fonte_manual": fonte_manual,
+                "prompt": _prompt_manual(pergunta, man), "resposta": None}
 
-    # 3. Nem historico, nem manual.
-    return {"resposta": "Nao encontrei caso parecido registrado.", "fonte": None, "fonte_manual": None, "segmento": seg}
+    return {"segmento": seg, "fonte": None, "fonte_manual": None,
+            "prompt": None, "resposta": "Nao encontrei caso parecido registrado."}
+
+def perguntar_ia(pergunta, empresa_id=None):
+    # Versao sem streaming (uso programatico). A rota /perguntar usa o streaming.
+    plano = preparar_consulta(pergunta, empresa_id)
+    resposta = ia.responder(plano["prompt"]) if plano["prompt"] else plano["resposta"]
+    return {"resposta": resposta, "fonte": plano["fonte"],
+            "fonte_manual": plano["fonte_manual"], "segmento": plano["segmento"]}
 
 class Handler(BaseHTTPRequestHandler):
     def _json(self, obj, cookie=None):
@@ -317,18 +313,49 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 self._erro_interno(e)
         else:
+            # /perguntar: resposta em STREAMING (NDJSON). Primeiro a fase de recuperacao
+            # (segmento + busca) e, assim que a fonte e decidida, enviamos o 'meta' e depois
+            # os pedacos do texto conforme o modelo gera — a resposta aparece aos poucos.
+            pergunta = corpo.get("pergunta", "")
             try:
-                pergunta = corpo.get("pergunta","")
-                res = perguntar_ia(pergunta, usuario.get("empresa_id"))
-                f = res.get("fonte")
-                achou = bool(f) or bool(res.get("fonte_manual"))
-                banco.registrar_conversa(usuario["nome"], pergunta, res.get("resposta",""),
+                plano = preparar_consulta(pergunta, usuario.get("empresa_id"))
+            except Exception as e:
+                print(f"[erro] /perguntar (preparo): {e}", file=sys.stderr)
+                self._json({"resposta": "Nao consegui falar com a IA. O Ollama esta rodando?",
+                            "fonte": None, "fonte_manual": None, "segmento": None})
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("X-Accel-Buffering", "no")
+            self.end_headers()
+            def _envia(obj):
+                self.wfile.write((json.dumps(obj, ensure_ascii=False) + "\n").encode("utf-8"))
+                self.wfile.flush()
+            try:
+                _envia({"tipo": "meta", "segmento": plano["segmento"],
+                        "fonte": plano["fonte"], "fonte_manual": plano["fonte_manual"]})
+                partes = []
+                if plano["prompt"]:
+                    for parte in ia.responder_stream(plano["prompt"]):
+                        partes.append(parte)
+                        _envia({"tipo": "token", "t": parte})
+                else:
+                    partes.append(plano["resposta"] or "")
+                    _envia({"tipo": "token", "t": partes[-1]})
+                resposta_final = "".join(partes).strip()
+                f = plano["fonte"]
+                achou = bool(f) or bool(plano["fonte_manual"])
+                banco.registrar_conversa(usuario["nome"], pergunta, resposta_final,
                                          achou, f["numero"] if f else None,
                                          empresa_id=usuario.get("empresa_id"))
-                self._json(res)
+                _envia({"tipo": "fim"})
             except Exception as e:
-                print(f"[erro] /perguntar: {e}", file=sys.stderr)
-                self._json({"resposta": "Erro interno ao consultar.", "fonte": None})
+                print(f"[erro] /perguntar (stream): {e}", file=sys.stderr)
+                try:
+                    _envia({"tipo": "erro", "t": "Erro ao gerar a resposta."})
+                except Exception:
+                    pass
     def log_message(self, *a): pass
 
 def main():

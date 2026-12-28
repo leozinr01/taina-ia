@@ -220,6 +220,45 @@
   #cadastro .edit{display:flex;gap:8px;flex-wrap:wrap;width:100%;margin-top:4px}
   #cadastro .edit input{background:#0f1826;border:1px solid #2e3e52;color:#e7edf5;border-radius:9px;padding:7px 10px;font-size:12.5px;width:auto;flex:1;min-width:110px}
   #cadastro .aviso{color:#8aa0bd;font-size:12.5px;margin-bottom:14px}
+  /* ====== melhorias: foco, movimento reduzido, markdown, copiar, mobile ====== */
+  :focus-visible{outline:2px solid var(--blue);outline-offset:2px;border-radius:6px}
+  button:focus-visible,.navb:focus-visible,.sug:focus-visible,.maqh:focus-visible{outline:2px solid #7aa2ff;outline-offset:2px}
+  @media (prefers-reduced-motion: reduce){
+    *,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important}
+    html{scroll-behavior:auto}
+  }
+  /* markdown dentro da bolha da IA */
+  .ia .bubble.md{white-space:normal}
+  .ia .bubble strong{font-weight:700}.ia .bubble em{font-style:italic}
+  .ia .bubble code{background:#0f1826;border:1px solid #2a3a4e;border-radius:5px;padding:1px 5px;font-family:ui-monospace,Consolas,monospace;font-size:12px}
+  .ia .bubble ul,.ia .bubble ol{margin:6px 0;padding-left:20px}.ia .bubble li{margin:2px 0}
+  .ia .bubble p{margin:0 0 6px}.ia .bubble p:last-child{margin:0}
+  /* cursor de digitacao enquanto transmite */
+  .bubble.streaming::after{content:"";display:inline-block;width:7px;height:14px;margin-left:2px;vertical-align:-2px;background:var(--blue);border-radius:1px;animation:caret 1s steps(2) infinite}
+  @keyframes caret{0%,100%{opacity:0}50%{opacity:1}}
+  /* botao copiar resposta */
+  .copybar{display:flex;gap:8px;margin-top:2px}
+  .copybtn{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:600;color:#9fb0c7;background:#1a2535;border:1px solid #2a3a4e;border-radius:8px;padding:4px 10px;cursor:pointer}
+  .copybtn:hover{background:#243244;color:#e7edf5}
+  .copybtn svg{width:13px;height:13px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  /* rolagem discreta no tema escuro */
+  .main ::-webkit-scrollbar{width:10px;height:10px}
+  .main ::-webkit-scrollbar-thumb{background:#2a3a4e;border-radius:8px;border:2px solid transparent;background-clip:content-box}
+  .main ::-webkit-scrollbar-thumb:hover{background:#3a4c63;background-clip:content-box}
+  /* ---- refinamentos mobile ---- */
+  @media(max-width:720px){
+    body{padding:0}
+    .row{max-width:96%}
+    #chat{padding:16px}
+    form.barra{padding:12px;gap:8px;padding-bottom:max(12px,env(safe-area-inset-bottom))}
+    .barra input{padding:12px 14px}
+    button.send{padding:0 15px}
+    .sugs{padding:0 16px 10px}
+    #reg,.mbox{padding:16px}
+    #casos,#perguntas{padding:14px 16px}
+    .hero{flex-direction:column;align-items:flex-start;gap:10px}
+    .reg-dupla{flex-direction:column!important;gap:0!important}
+  }
 </style></head>
 <body>
   <div class="overlay" id="overlay">
@@ -240,10 +279,10 @@
         <h3>Entrar</h3>
         <p class="oi">Use seu usuário para acessar o sistema.</p>
         <div class="erro" id="l-erro"></div>
-        <label>Usuário</label><input id="l-user" autocomplete="username" autofocus placeholder="seu usuário">
-        <label>Senha</label>
+        <label for="l-user">Usuário</label><input id="l-user" autocomplete="username" autofocus placeholder="seu usuário">
+        <label for="l-senha">Senha</label>
         <div class="pwrap"><input id="l-senha" type="password" autocomplete="current-password" placeholder="sua senha">
-          <button type="button" class="olho" id="l-olho" title="mostrar senha"><svg viewBox="0 0 24 24"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
+          <button type="button" class="olho" id="l-olho" title="mostrar senha" aria-label="Mostrar ou ocultar a senha"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
         <button class="send" id="l-btn"><span>Entrar</span></button>
       </form>
     </div>
@@ -279,7 +318,7 @@
       <div class="topbar"><h2 id="titulo">Consultar</h2><span class="d"><span class="dot"></span>IA local online</span></div>
 
       <div class="pane on" id="pane-chat">
-        <div id="chat">
+        <div id="chat" role="log" aria-live="polite" aria-atomic="false" aria-label="Conversa com o assistente">
           <div class="hero">
             <div class="hl"><svg viewBox="0 0 24 24"><circle cx="6.5" cy="8" r="2.2"/><circle cx="17.5" cy="8" r="2.2"/><circle cx="12" cy="16.5" r="2.6"/><path d="M8.6 8.9 L15.4 8.9 M8 9.9 L10.6 14.4 M16 9.9 L13.4 14.4"/></svg></div>
             <div><span class="ia-pill">INTELIGÊNCIA ARTIFICIAL &middot; TAI PROJECT</span>
@@ -302,7 +341,7 @@
       <div class="pane" id="pane-reg">
         <form id="reg">
           <p style="color:var(--mut);font-size:13px;margin:0 0 16px">Registre um atendimento. Ele entra na memória na hora e já pode ser consultado.</p>
-          <div class="campo" style="display:flex;gap:12px">
+          <div class="campo reg-dupla" style="display:flex;gap:12px">
             <div style="flex:1"><label>Máquina</label><select id="r-maq" required></select></div>
             <div style="flex:1"><label>Segmento</label><select id="r-seg"></select></div>
           </div>
@@ -332,7 +371,7 @@
 
       <div class="pane" id="pane-manuais">
         <div class="mbox">
-          <div class="campo" style="display:flex;gap:12px">
+          <div class="campo reg-dupla" style="display:flex;gap:12px">
             <div style="flex:1"><label>Máquina</label><select id="man-maq"></select></div>
             <div style="flex:1"><label>Título (opcional)</label><input id="man-tit" placeholder="Ex: Manual Compressor GA30"></div>
           </div>
@@ -359,6 +398,10 @@ document.querySelectorAll('.navb').forEach(t=>t.onclick=()=>{
   if(t.dataset.p==='pane-perguntas')carregarConversas();
   if(t.dataset.p==='pane-manuais')carregarManuais();
   if(t.dataset.p==='pane-cadastro')carregarCadastro();});
+
+// a11y: nome acessivel nos botoes de menu (o texto some no mobile) e svgs decorativos
+document.querySelectorAll('.navb').forEach(btn=>{const sp=btn.querySelector('span');if(sp)btn.setAttribute('aria-label',sp.textContent);});
+document.querySelectorAll('svg').forEach(s=>s.setAttribute('aria-hidden','true'));
 
 function esc(s){const d=document.createElement('div');d.textContent=s||'';return d.innerHTML;}
 async function stats(){try{const j=await (await fetch('/stats')).json();
@@ -562,17 +605,69 @@ function cartaoManual(col,m){
 function pensando(){const col=linha('ia');const bub=document.createElement('div');bub.className='pensando';
   bub.innerHTML='<i></i><i></i><i></i>';col.appendChild(bub);chat.scrollTop=chat.scrollHeight;return col.parentElement;}
 
-async function enviar(q){bolha(q,'eu');p.value='';b.disabled=true;sugs.style.display='none';
+// markdown minimo e SEGURO (escapa o HTML ANTES de aplicar a formatacao)
+function md(t){
+  let h=esc(t);
+  h=h.replace(/`([^`\n]+)`/g,'<code>$1</code>');
+  h=h.replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>');
+  h=h.replace(/(^|[^*])\*([^*\n]+)\*/g,'$1<em>$2</em>');
+  const linhas=h.split('\n');const out=[];let ul=false,ol=false;
+  const fecha=()=>{if(ul){out.push('</ul>');ul=false}if(ol){out.push('</ol>');ol=false}};
+  for(const ln of linhas){let m;
+    if(m=ln.match(/^\s*[-*]\s+(.*)/)){if(ol)fecha();if(!ul){out.push('<ul>');ul=true}out.push('<li>'+m[1]+'</li>');}
+    else if(m=ln.match(/^\s*\d+\.\s+(.*)/)){if(ul)fecha();if(!ol){out.push('<ol>');ol=true}out.push('<li>'+m[1]+'</li>');}
+    else{fecha();if(ln.trim())out.push('<p>'+ln+'</p>');}}
+  fecha();return out.join('');
+}
+function barraCopiar(col,texto){
+  const bar=document.createElement('div');bar.className='copybar';
+  const btn=document.createElement('button');btn.type='button';btn.className='copybtn';btn.setAttribute('aria-label','Copiar a resposta');
+  btn.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><span>Copiar</span>';
+  btn.onclick=async()=>{try{await navigator.clipboard.writeText(texto);const s=btn.querySelector('span');s.textContent='Copiado!';setTimeout(()=>s.textContent='Copiar',1500);}catch(e){}};
+  bar.appendChild(btn);col.appendChild(bar);
+}
+async function enviar(q){
+  bolha(q,'eu');p.value='';b.disabled=true;sugs.style.display='none';
   const carregando=pensando();
-  try{const r=await fetch('/perguntar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pergunta:q})});
-    const j=await r.json();carregando.remove();
-    let col;
-    if(j.fonte){col=bolha(j.resposta,'ia');cartaoCaso(col,j.fonte);}
-    else if(j.fonte_manual){col=bolha(j.resposta,'ia');cartaoManual(col,j.fonte_manual);}
-    else{col=bolha(j.resposta,'ia','naosei');}
-    if(j.segmento&&col){const chip=document.createElement('div');chip.className='segchip';chip.textContent='Segmento: '+j.segmento;col.insertBefore(chip,col.firstChild);}}
-  catch(err){carregando.remove();bolha('Não consegui falar com a IA. O Ollama está rodando?','ia','naosei');}
-  b.disabled=false;p.focus();}
+  let col=null,bub=null,texto='';
+  const sairCarreg=()=>{if(carregando&&carregando.parentElement)carregando.remove();};
+  const garanteBolha=(cls)=>{sairCarreg();if(!col){col=bolha('','ia',cls);bub=col.querySelector('.bubble');bub.classList.add('streaming');}return bub;};
+  try{
+    const r=await fetch('/perguntar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pergunta:q})});
+    if(!r.ok||!r.body)throw new Error('sem stream');
+    const reader=r.body.getReader(),dec=new TextDecoder();let buf='';
+    while(true){
+      const {value,done}=await reader.read();
+      if(done)break;
+      buf+=dec.decode(value,{stream:true});
+      let nl;
+      while((nl=buf.indexOf('\n'))>=0){
+        const linha=buf.slice(0,nl).trim();buf=buf.slice(nl+1);
+        if(!linha)continue;
+        let ev;try{ev=JSON.parse(linha);}catch(e){continue;}
+        if(ev.tipo==='meta'){
+          sairCarreg();
+          const semFonte=!ev.fonte&&!ev.fonte_manual;
+          col=bolha('','ia',semFonte?'naosei':'');bub=col.querySelector('.bubble');bub.classList.add('streaming');
+          if(ev.segmento){const chip=document.createElement('div');chip.className='segchip';chip.textContent='Segmento: '+ev.segmento;col.insertBefore(chip,col.firstChild);}
+          if(ev.fonte)cartaoCaso(col,ev.fonte);
+          else if(ev.fonte_manual)cartaoManual(col,ev.fonte_manual);
+        }else if(ev.tipo==='token'){
+          garanteBolha('');texto+=ev.t;bub.textContent=texto;chat.scrollTop=chat.scrollHeight;
+        }else if(ev.tipo==='erro'){
+          garanteBolha('naosei');texto+=(ev.t||'Erro.');bub.textContent=texto;
+        }else if(ev.tipo==='fim'){
+          if(bub){bub.classList.remove('streaming');bub.classList.add('md');bub.innerHTML=md(texto);if(texto.trim())barraCopiar(col,texto);}
+        }
+      }
+    }
+    sairCarreg();
+    if(bub&&bub.classList.contains('streaming')){bub.classList.remove('streaming');bub.classList.add('md');bub.innerHTML=md(texto);if(texto.trim())barraCopiar(col,texto);}
+  }catch(err){
+    sairCarreg();bolha('Não consegui falar com a IA. O Ollama está rodando?','ia','naosei');
+  }
+  b.disabled=false;p.focus();
+}
 f.onsubmit=(e)=>{e.preventDefault();const q=p.value.trim();if(q)enviar(q);};
 sugs.querySelectorAll('.sug').forEach(s=>s.onclick=()=>enviar(s.textContent));
 // abre uma secao direto pela URL, ex: .../#casos
