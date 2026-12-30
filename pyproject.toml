@@ -3,9 +3,9 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "tai-project"
+name = "taina"
 version = "0.1.0"
-description = "Assistente de manutencao com IA privada (RAG local sobre casos e manuais)."
+description = "Tainá — assistente de manutencao com IA privada (RAG local sobre casos e manuais)."
 requires-python = ">=3.10"
 dependencies = [
     "pypdf>=4.0",
@@ -18,8 +18,8 @@ postgres = ["psycopg[binary]>=3.1"]
 voz = ["faster-whisper>=1.0", "av>=13,<14"]
 
 [project.scripts]
-tai-web = "tai.web.server:main"
-tai-users = "tai.cli.users:main"
+taina-web = "tai.web.server:main"
+taina-users = "tai.cli.users:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

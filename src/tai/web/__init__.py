@@ -1,1 +1,1 @@
-# Camada web do TAI Project (servidor HTTP + UI).
+# Camada web da Tainá (servidor HTTP + UI).

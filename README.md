@@ -1,6 +1,6 @@
-# TAI Project — Assistente de Manutenção (IA privada)
+# Tainá — Assistente de Manutenção (IA privada)
 
-Uma IA de manutenção industrial que **roda 100% dentro da empresa** (sem nuvem). O técnico
+A **Tainá** é uma IA de manutenção industrial que **roda 100% dentro da empresa** (sem nuvem). O técnico
 descreve um defeito e o sistema busca, **por significado (RAG)**, os casos que já foram
 resolvidos e trechos de manuais — respondendo **só com base no que está registrado**,
 sempre citando a fonte, ou dizendo que não sabe (nunca inventa).
@@ -11,7 +11,7 @@ sempre citando a fonte, ou dizendo que não sabe (nunca inventa).
 ## Estrutura do projeto
 
 ```
-tai-project/
+taina/
 ├── pyproject.toml          # metadados, dependências e entry points
 ├── requirements.txt        # dependências de runtime
 ├── README.md

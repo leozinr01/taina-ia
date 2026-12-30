@@ -1,4 +1,4 @@
-# Chat web local da demo TAI.
+# Chat web local da Tainá.
 # Sobe um site em http://localhost:8000 com as secoes:
 #   - Consultar: pergunta e a IA acha o caso parecido (ou diz "nao sei"), mostrando o caso-fonte.
 #   - Registrar: cadastra um atendimento novo, que ja fica disponivel para consulta.

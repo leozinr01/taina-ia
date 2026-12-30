@@ -1,4 +1,4 @@
-# Escopo — Migração SQLite → PostgreSQL (TAI Project)
+# Escopo — Migração SQLite → PostgreSQL (Tainá)
 
 > Documento para retomar em outro chat. Resume o estado atual e os passos da migração.
 
