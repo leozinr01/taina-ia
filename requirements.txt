@@ -4,3 +4,7 @@ pypdf>=4.0
 
 # Necessario apenas se usar o backend PostgreSQL (DATABASE_URL definido).
 psycopg[binary]>=3.1
+
+# Entrada por voz (opcional): transcricao local via Whisper. Instale com:  pip install -e ".[voz]"
+# faster-whisper>=1.0
+# av>=13,<14

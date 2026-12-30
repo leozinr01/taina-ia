@@ -312,6 +312,25 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"ok": True})
             except Exception as e:
                 self._erro_interno(e)
+        elif self.path == "/stt":
+            # transcreve audio (fala -> texto) 100% local, via Whisper
+            import base64, tempfile, os as _os
+            try:
+                from .. import stt
+                audio_b64 = corpo.get("audio", "")
+                if "," in audio_b64:  # tira o prefixo data:...;base64,
+                    audio_b64 = audio_b64.split(",", 1)[1]
+                dados = base64.b64decode(audio_b64)
+                fd, caminho = tempfile.mkstemp(suffix=".webm")
+                with _os.fdopen(fd, "wb") as fh:
+                    fh.write(dados)
+                try:
+                    texto = stt.transcrever(caminho)
+                finally:
+                    _os.remove(caminho)
+                self._json({"texto": texto})
+            except Exception as e:
+                self._erro_interno(e)
         else:
             # /perguntar: resposta em STREAMING (NDJSON). Primeiro a fase de recuperacao
             # (segmento + busca) e, assim que a fonte e decidida, enviamos o 'meta' e depois

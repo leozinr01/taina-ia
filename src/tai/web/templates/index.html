@@ -416,6 +416,13 @@
   .ghostbtn:hover{background:var(--c-surface);color:var(--c-text)}
   .ghostbtn.on{background:rgba(59,130,246,.15);color:#8fb4ff;border-color:transparent}
   .ghostbtn svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  /* ---- botao de microfone (STT) ---- */
+  .micbtn{flex:none;width:48px;border:1px solid var(--c-line);background:var(--c-surface);color:var(--c-mut);border-radius:14px;display:flex;align-items:center;justify-content:center;cursor:pointer}
+  .micbtn:hover{color:var(--c-text);background:var(--c-raised)}
+  .micbtn:disabled{opacity:.5;cursor:default}
+  .micbtn.rec{background:rgba(239,68,68,.16);color:#f1a7a7;border-color:transparent;animation:pulseRec 1.3s infinite}
+  .micbtn svg{width:19px;height:19px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  @keyframes pulseRec{0%,100%{box-shadow:0 0 0 0 rgba(239,68,68,.45)}50%{box-shadow:0 0 0 6px rgba(239,68,68,0)}}
 </style></head>
 <body>
   <div class="overlay" id="overlay">
@@ -488,6 +495,7 @@
           <span class="sug">compressor perdendo pressão</span>
         </div>
         <form class="barra" id="f">
+          <button class="micbtn" id="mic" type="button" aria-label="Falar a pergunta (microfone)" title="Falar a pergunta"><svg viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v1a7 7 0 0 1-14 0v-1"/><path d="M12 18v4M8 22h8"/></svg></button>
           <input id="p" placeholder="Descreva o problema da máquina..." autocomplete="off">
           <button class="send" id="b"><span>Enviar</span><svg viewBox="0 0 24 24"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg></button>
         </form>
@@ -840,6 +848,36 @@ async function enviar(q){
 }
 f.onsubmit=(e)=>{e.preventDefault();const q=p.value.trim();if(q)enviar(q);};
 sugs.querySelectorAll('.sug').forEach(s=>s.onclick=()=>enviar(s.textContent));
+
+// ---- entrada por voz: microfone -> /stt (Whisper local) -> dispara a pergunta ----
+const mic=document.getElementById('mic');
+let gravando=false,mediaRec=null,chunks=[];
+mic.onclick=async()=>{
+  if(gravando){try{mediaRec&&mediaRec.stop();}catch(e){}return;}
+  if(!navigator.mediaDevices||!window.MediaRecorder){alert('Gravação de áudio não suportada neste navegador.');return;}
+  let stream;
+  try{stream=await navigator.mediaDevices.getUserMedia({audio:true});}
+  catch(e){alert('Não consegui acessar o microfone. Verifique a permissão do navegador.');return;}
+  chunks=[];
+  try{mediaRec=new MediaRecorder(stream);}catch(e){stream.getTracks().forEach(t=>t.stop());alert('Gravação não suportada.');return;}
+  mediaRec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data);};
+  mediaRec.onstop=async()=>{
+    stream.getTracks().forEach(t=>t.stop());
+    gravando=false;mic.classList.remove('rec');
+    const blob=new Blob(chunks,{type:'audio/webm'});
+    if(!blob.size)return;
+    const ph=p.placeholder;p.placeholder='Transcrevendo o áudio...';mic.disabled=true;b.disabled=true;
+    try{
+      const b64=await new Promise(r=>{const fr=new FileReader();fr.onload=()=>r(fr.result);fr.readAsDataURL(blob);});
+      const j=await (await fetch('/stt',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({audio:b64})})).json();
+      p.placeholder=ph;mic.disabled=false;b.disabled=false;
+      const texto=(j.texto||'').trim();
+      if(texto){p.value=texto;enviar(texto);}
+      else{p.placeholder='Não entendi o áudio. Tente de novo.';setTimeout(()=>{p.placeholder=ph;},2500);}
+    }catch(e){p.placeholder=ph;mic.disabled=false;b.disabled=false;}
+  };
+  mediaRec.start();gravando=true;mic.classList.add('rec');
+};
 // abre uma secao direto pela URL, ex: .../#casos
 if(location.hash){const alvo=document.querySelector('.navb[data-p="pane-'+location.hash.slice(1)+'"]');if(alvo)alvo.click();}
 

@@ -14,6 +14,8 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest>=8.0"]
 postgres = ["psycopg[binary]>=3.1"]
+# Entrada por voz (STT local via Whisper). av<14: faster-whisper ainda usa a API antiga.
+voz = ["faster-whisper>=1.0", "av>=13,<14"]
 
 [project.scripts]
 tai-web = "tai.web.server:main"

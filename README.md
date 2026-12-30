@@ -91,6 +91,19 @@ python -m tai.migrate            # cria o schema e copia os dados (embeddings in
 python -m tai              # sobe o chat em http://localhost:8000
 ```
 
+### Voz (opcional)
+
+- **Saída (ler respostas):** botão 🔊 no topo — usa a voz do sistema no navegador, sem instalar nada.
+- **Entrada (falar a pergunta):** botão de microfone no campo — grava, transcreve com
+  **Whisper local** e já dispara a pergunta. Nada de áudio sai da máquina. Para habilitar:
+
+  ```bash
+  pip install -e ".[voz]"    # faster-whisper + av (o modelo baixa na 1a vez, ~480 MB)
+  ```
+
+  Modelo configurável por `TAI_WHISPER_MODEL` (padrão `small`; use `base`/`tiny` para algo
+  mais leve, ou `TAI_WHISPER_DEVICE=cuda` com GPU).
+
 Na **primeira execução** (banco vazio), são criados dois usuários de demonstração
 (`tecnico` e `supervisor`) com **senha aleatória**, impressa **uma única vez no console**
 — anote. Para trocar depois:
