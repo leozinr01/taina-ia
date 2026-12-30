@@ -6,7 +6,7 @@
 # Usa Ollama (modelos locais) + banco SQLite. Tudo roda local.
 # Rodar:  python -m tai   e abrir http://localhost:8000
 
-import json, secrets, sys, time
+import json, secrets, sys, time, re
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from .. import db as banco, search as busca, ai as ia  # banco de dados, busca (RAG) e IA local
@@ -14,29 +14,13 @@ from .. import db as banco, search as busca, ai as ia  # banco de dados, busca (
 # A pagina (HTML/CSS/JS) mora num template separado.
 PAGINA = (Path(__file__).resolve().parent / "templates" / "index.html").read_text(encoding="utf-8")
 
-def identificar_segmento(pergunta):
-    # A IA classifica a pergunta numa disciplina (pneumatica, eletrica, ...).
-    segs = banco.listar_segmentos()
-    if not segs:
-        return None
-    prompt = (
-        "Classifique a pergunta de manutencao em UM destes segmentos tecnicos: "
-        f"{', '.join(segs)}. Se nenhum se aplicar, responda 'Nenhum'. "
-        "Responda APENAS o nome do segmento, sem explicar.\n\n"
-        f"Pergunta: {pergunta}\nSegmento:"
-    )
-    try:
-        r = ia.responder(prompt).strip().lower()
-    except Exception:
-        return None
-    for s in segs:
-        if s.lower() in r:
-            return s
-    return None
-
 # Sessoes em memoria: token -> {"u": usuario, "exp": timestamp}. (Num sistema real, ficaria no servidor/BD.)
 SESSOES = {}
 SESSAO_TTL = 12 * 3600          # a sessao expira em 12 h
+
+# Memoria de conversa por sessao: token -> [(papel, texto), ...] (ultimos turnos).
+HISTORICO = {}
+MAX_HIST = 6                    # guarda ate 3 trocas (user+assistente)
 
 # Rate limiting do login (por IP): no maximo N falhas numa janela de tempo.
 _LOGIN_FALHAS = {}              # ip -> [timestamps de falhas recentes]
@@ -59,34 +43,96 @@ def _login_bloqueado(ip):
 def _registrar_falha_login(ip):
     _LOGIN_FALHAS.setdefault(ip, []).append(time.time())
 
-def _prompt_caso(pergunta, achados):
+def _fmt_historico(hist):
+    if not hist:
+        return ""
+    linhas = [f"{'Usuário' if papel=='user' else 'Tainá'}: {texto}" for papel, texto in hist[-MAX_HIST:]]
+    return "CONVERSA ATE AGORA:\n" + "\n".join(linhas) + "\n\n"
+
+def rotear(pergunta, hist):
+    # UMA chamada ao modelo: classifica a intencao, acha o segmento e reescreve a pergunta
+    # como consulta independente (resolve "disso", "e a causa?", referencias ao contexto).
+    segs = banco.listar_segmentos()
+    prompt = (
+        "Voce e o roteador da Taina, assistente de manutencao industrial. "
+        "Leia a CONVERSA e a ULTIMA MENSAGEM e devolva SOMENTE um JSON com 3 campos:\n"
+        "- intencao: 'pergunta' (duvida tecnica, sobre maquina/defeito/caso/manual), "
+        "'comando' (pedido de ACAO: registrar, agendar, marcar, abrir) ou "
+        "'conversa' (saudacao, agradecimento, bate-papo). Na duvida, use 'pergunta'.\n"
+        f"- segmento: um de [{', '.join(segs)}] ou \"\".\n"
+        "- busca: a ULTIMA MENSAGEM reescrita como pergunta COMPLETA e independente "
+        "(troque pronomes/referencias pelo assunto real da conversa).\n"
+        'Responda so o JSON. Ex.: {"intencao":"pergunta","segmento":"Mecanica","busca":"qual a causa do aquecimento da injetora 02?"}\n\n'
+        f"{_fmt_historico(hist)}"
+        f"ULTIMA MENSAGEM: {pergunta}\nJSON:"
+    )
+    intencao, segmento, consulta = "pergunta", None, pergunta
+    try:
+        r = ia.responder(prompt)
+        m = re.search(r"\{.*\}", r, re.S)
+        d = json.loads(m.group(0)) if m else {}
+        intencao = d.get("intencao", "pergunta")
+        if intencao not in ("pergunta", "comando", "conversa"):
+            intencao = "pergunta"
+        seg = (d.get("segmento") or "").strip()
+        segmento = next((s for s in segs if s.lower() == seg.lower()), None)
+        consulta = (d.get("busca") or "").strip() or pergunta
+    except Exception:
+        pass
+    return intencao, segmento, consulta
+
+def _prompt_caso(pergunta, achados, hist):
     trechos = "\n\n".join(texto for _id, nota, texto in achados)
     return (
-        "Voce e um assistente de manutencao. Responda SOMENTE com base nos casos abaixo. "
+        "Voce e a Taina, assistente de manutencao. Responda SOMENTE com base nos casos abaixo. "
         "Resuma em 1 ou 2 frases o que foi feito, citando o numero do CASO. "
         "Se os casos nao respondem a pergunta, diga: 'sem informacao nos casos'. "
         "Nunca invente. Responda em portugues, curto.\n\n"
+        f"{_fmt_historico(hist)}"
         f"CASOS ENCONTRADOS:\n{trechos}\n\n"
         f"PERGUNTA DO TECNICO: {pergunta}\n\nRESPOSTA:"
     )
 
-def _prompt_manual(pergunta, man):
+def _prompt_manual(pergunta, man, hist):
     blocos = "\n\n".join(f"[{t} · pág {p}]\n{tx}" for (_n, t, p, tx) in man[:3])
     return (
-        "Voce e um assistente de manutencao. Responda à pergunta USANDO SO os trechos de manual abaixo. "
+        "Voce e a Taina, assistente de manutencao. Responda à pergunta USANDO SO os trechos de manual abaixo. "
         "Deixe claro que a informacao veio do manual. Se os trechos nao respondem, diga que nao encontrou. "
         "Responda em portugues, curto.\n\n"
+        f"{_fmt_historico(hist)}"
         f"TRECHOS DO MANUAL:\n{blocos}\n\n"
         f"PERGUNTA: {pergunta}\n\nRESPOSTA:"
     )
 
-def preparar_consulta(pergunta, empresa_id=None):
-    # Faz a RECUPERACAO (segmento + busca no historico e nos manuais) e DECIDE a fonte,
-    # devolvendo o 'prompt' a ser gerado (ou uma resposta fixa). A geracao do texto fica
-    # separada, para poder ser transmitida (streaming).
-    seg = identificar_segmento(pergunta)
-    achados = busca.buscar(pergunta, k=3, segmento=seg, empresa_id=empresa_id)
-    man = banco.buscar_manual(pergunta, k=3, empresa_id=empresa_id)
+def _prompt_conversa(pergunta, hist):
+    return (
+        "Voce e a Taina, assistente de manutencao industrial. Responda em portugues, de forma "
+        "breve e cordial. NAO invente informacoes tecnicas; se for um problema de maquina, "
+        "peca para a pessoa descrever o defeito.\n\n"
+        f"{_fmt_historico(hist)}"
+        f"Usuario: {pergunta}\nTaina:"
+    )
+
+def preparar_consulta(pergunta, empresa_id=None, hist=None):
+    # Roteia a intencao (com memoria) e, se for pergunta, faz a RECUPERACAO (RAG) usando a
+    # consulta reescrita. Devolve o 'prompt' a gerar (ou uma resposta fixa); a geracao fica
+    # separada, para ser transmitida (streaming).
+    hist = hist or []
+    intencao, seg, consulta = rotear(pergunta, hist)
+
+    if intencao == "conversa":
+        return {"intencao": "conversa", "segmento": None, "fonte": None, "fonte_manual": None,
+                "prompt": _prompt_conversa(pergunta, hist), "resposta": None}
+
+    if intencao == "comando":
+        return {"intencao": "comando", "segmento": seg, "fonte": None, "fonte_manual": None,
+                "prompt": None,
+                "resposta": "Entendi um pedido de acao (como registrar ou agendar). Ainda nao "
+                            "executo acoes — isso esta chegando. Por enquanto posso consultar o "
+                            "historico e os manuais pra voce."}
+
+    achados = busca.buscar(consulta, k=3, segmento=seg, empresa_id=empresa_id)
+    man = banco.buscar_manual(consulta, k=3, empresa_id=empresa_id)
     tem_caso = bool(achados) and achados[0][1] >= LIMITE_RELEVANCIA
     tem_manual = bool(man) and man[0][0] >= LIMITE_MANUAL
 
@@ -96,21 +142,21 @@ def preparar_consulta(pergunta, empresa_id=None):
                  "defeito": f["defeito"], "causa": f["causa"], "pecas": f["pecas"],
                  "solucao": f["solucao"], "tecnico": f["tecnico"],
                  "setor": f["setor"], "status": f["status"], "nota": achados[0][1]} if f else None
-        return {"segmento": seg, "fonte": fonte, "fonte_manual": None,
-                "prompt": _prompt_caso(pergunta, achados), "resposta": None}
+        return {"intencao": "pergunta", "segmento": seg, "fonte": fonte, "fonte_manual": None,
+                "prompt": _prompt_caso(pergunta, achados, hist), "resposta": None}
 
     if tem_manual:
         nota, titulo, pagina, trecho = man[0]
         fonte_manual = {"titulo": titulo, "pagina": pagina, "trecho": trecho, "nota": nota}
-        return {"segmento": seg, "fonte": None, "fonte_manual": fonte_manual,
-                "prompt": _prompt_manual(pergunta, man), "resposta": None}
+        return {"intencao": "pergunta", "segmento": seg, "fonte": None, "fonte_manual": fonte_manual,
+                "prompt": _prompt_manual(pergunta, man, hist), "resposta": None}
 
-    return {"segmento": seg, "fonte": None, "fonte_manual": None,
+    return {"intencao": "pergunta", "segmento": seg, "fonte": None, "fonte_manual": None,
             "prompt": None, "resposta": "Nao encontrei caso parecido registrado."}
 
-def perguntar_ia(pergunta, empresa_id=None):
+def perguntar_ia(pergunta, empresa_id=None, hist=None):
     # Versao sem streaming (uso programatico). A rota /perguntar usa o streaming.
-    plano = preparar_consulta(pergunta, empresa_id)
+    plano = preparar_consulta(pergunta, empresa_id, hist)
     resposta = ia.responder(plano["prompt"]) if plano["prompt"] else plano["resposta"]
     return {"resposta": resposta, "fonte": plano["fonte"],
             "fonte_manual": plano["fonte_manual"], "segmento": plano["segmento"]}
@@ -212,6 +258,7 @@ class Handler(BaseHTTPRequestHandler):
             tok = self._token()
             if tok:
                 SESSOES.pop(tok, None)
+                HISTORICO.pop(tok, None)
             self._json({"ok": True}, cookie="sessao=; Path=/; Max-Age=0"); return
 
         # --- daqui para baixo, precisa estar logado ---
@@ -336,8 +383,10 @@ class Handler(BaseHTTPRequestHandler):
             # (segmento + busca) e, assim que a fonte e decidida, enviamos o 'meta' e depois
             # os pedacos do texto conforme o modelo gera — a resposta aparece aos poucos.
             pergunta = corpo.get("pergunta", "")
+            tok = self._token()
+            hist = HISTORICO.get(tok, [])
             try:
-                plano = preparar_consulta(pergunta, usuario.get("empresa_id"))
+                plano = preparar_consulta(pergunta, usuario.get("empresa_id"), hist)
             except Exception as e:
                 print(f"[erro] /perguntar (preparo): {e}", file=sys.stderr)
                 self._json({"resposta": "Nao consegui falar com a IA. O Ollama esta rodando?",
@@ -368,6 +417,11 @@ class Handler(BaseHTTPRequestHandler):
                 banco.registrar_conversa(usuario["nome"], pergunta, resposta_final,
                                          achou, f["numero"] if f else None,
                                          empresa_id=usuario.get("empresa_id"))
+                # memoria da conversa (por sessao) para perguntas de acompanhamento
+                if tok and resposta_final:
+                    h = HISTORICO.setdefault(tok, [])
+                    h.append(("user", pergunta)); h.append(("assistant", resposta_final))
+                    del h[:-MAX_HIST]
                 _envia({"tipo": "fim"})
             except Exception as e:
                 print(f"[erro] /perguntar (stream): {e}", file=sys.stderr)
