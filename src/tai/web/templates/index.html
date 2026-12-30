@@ -411,6 +411,11 @@
   .login .erro{background:rgba(239,68,68,.12);border:1px solid rgba(239,68,68,.32);color:#f1a7a7}
   .login .dica{background:var(--c-surface);border:1px solid var(--c-line);color:var(--c-mut)}
   #l-btn{background:var(--c-accent)}#l-btn:hover{background:var(--c-accent-d)}
+  /* ---- botao de voz (TTS) no topo ---- */
+  .ghostbtn{margin-left:12px;display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;flex:none;border-radius:9px;border:1px solid var(--c-line);background:transparent;color:var(--c-mut);cursor:pointer}
+  .ghostbtn:hover{background:var(--c-surface);color:var(--c-text)}
+  .ghostbtn.on{background:rgba(59,130,246,.15);color:#8fb4ff;border-color:transparent}
+  .ghostbtn svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 </style></head>
 <body>
   <div class="overlay" id="overlay">
@@ -464,7 +469,8 @@
     </aside>
 
     <div class="main">
-      <div class="topbar"><h2 id="titulo">Assistente</h2><span class="d"><span class="dot"></span>IA local online</span></div>
+      <div class="topbar"><h2 id="titulo">Assistente</h2><span class="d"><span class="dot"></span>IA local online</span>
+        <button id="tts-toggle" class="ghostbtn" type="button" aria-pressed="false" aria-label="Ler as respostas em voz alta" title="Ler as respostas em voz alta"><svg viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg></button></div>
 
       <div class="pane on" id="pane-chat">
         <div id="chat" role="log" aria-live="polite" aria-atomic="false" aria-label="Conversa com o assistente">
@@ -772,8 +778,25 @@ function barraCopiar(col,texto){
   btn.onclick=async()=>{try{await navigator.clipboard.writeText(texto);const s=btn.querySelector('span');s.textContent='Copiado!';setTimeout(()=>s.textContent='Copiar',1500);}catch(e){}};
   bar.appendChild(btn);col.appendChild(bar);
 }
+// ---- leitura em voz alta (TTS do navegador, 100% local, sem instalar nada) ----
+let TTS=false;
+try{TTS=localStorage.getItem('tai_tts')==='1';}catch(e){}
+const ttsBtn=document.getElementById('tts-toggle');
+function atualizaTts(){ttsBtn.classList.toggle('on',TTS);ttsBtn.setAttribute('aria-pressed',TTS?'true':'false');}
+atualizaTts();
+ttsBtn.onclick=()=>{TTS=!TTS;try{localStorage.setItem('tai_tts',TTS?'1':'0');}catch(e){}atualizaTts();
+  if(!TTS&&window.speechSynthesis)speechSynthesis.cancel();};
+function falar(t){
+  if(!TTS||!('speechSynthesis'in window)||!t||!t.trim())return;
+  try{speechSynthesis.cancel();
+    const u=new SpeechSynthesisUtterance(t);u.lang='pt-BR';u.rate=1.02;
+    const v=(speechSynthesis.getVoices()||[]).find(x=>/pt[-_]?br/i.test(x.lang)||/portug/i.test(x.name));
+    if(v)u.voice=v;speechSynthesis.speak(u);
+  }catch(e){}
+}
 async function enviar(q){
   bolha(q,'eu');p.value='';b.disabled=true;sugs.style.display='none';
+  if(window.speechSynthesis)speechSynthesis.cancel();   // para a fala anterior
   const carregando=pensando();
   let col=null,bub=null,texto='';
   const sairCarreg=()=>{if(carregando&&carregando.parentElement)carregando.remove();};
@@ -804,6 +827,7 @@ async function enviar(q){
           garanteBolha('naosei');texto+=(ev.t||'Erro.');bub.textContent=texto;
         }else if(ev.tipo==='fim'){
           if(bub){bub.classList.remove('streaming');bub.classList.add('md');bub.innerHTML=md(texto);if(texto.trim())barraCopiar(col,texto);}
+          falar(texto);
         }
       }
     }
