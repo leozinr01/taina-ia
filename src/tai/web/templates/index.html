@@ -828,8 +828,7 @@ async function enviar(q,porVoz){
         let ev;try{ev=JSON.parse(linha);}catch(e){continue;}
         if(ev.tipo==='meta'){
           sairCarreg();
-          const semFonte=!ev.fonte&&!ev.fonte_manual;
-          col=bolha('','ia',semFonte?'naosei':'');bub=col.querySelector('.bubble');bub.classList.add('streaming');
+          col=bolha('','ia',ev.aviso?'naosei':'');bub=col.querySelector('.bubble');bub.classList.add('streaming');
           if(ev.segmento){const chip=document.createElement('div');chip.className='segchip';chip.textContent='Segmento: '+ev.segmento;col.insertBefore(chip,col.firstChild);}
           if(ev.fonte)cartaoCaso(col,ev.fonte);
           else if(ev.fonte_manual)cartaoManual(col,ev.fonte_manual);

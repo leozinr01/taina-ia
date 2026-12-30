@@ -161,6 +161,87 @@ def perguntar_ia(pergunta, empresa_id=None, hist=None):
     return {"resposta": resposta, "fonte": plano["fonte"],
             "fonte_manual": plano["fonte_manual"], "segmento": plano["segmento"]}
 
+# ---------- ACOES: fluxo guiado de "registrar caso" (por texto ou voz) ----------
+# Maquina de estados por sessao. Deterministico (nao depende do modelo), logo confiavel.
+FLUXO = {}   # token -> {"passo": str, "dados": {...}}
+
+_GATILHO_REGISTRAR = re.compile(
+    r"\b(registr\w*|cadastr\w*|anot\w*|lan[çc]\w*|abrir)\b.{0,25}\b(caso|atendimento|ocorr[êe]ncia|defeito|conserto|manuten[çc][ãa]o)\b"
+    r"|\bnovo (caso|atendimento)\b", re.I)
+_SIM = re.compile(r"\b(sim|pode|confirmo|isso|ok|certo|claro|registra|manda|beleza)\b", re.I)
+_NAO = re.compile(r"\b(n[ãa]o|cancela\w*|refaz\w*|esquece\w*|deixa)\b", re.I)
+
+def _plano_fluxo(texto):
+    return {"intencao": "acao", "segmento": None, "fonte": None, "fonte_manual": None,
+            "prompt": None, "resposta": texto, "fluxo": True}
+
+def _resolver_maquina(nome, empresa_id):
+    # Casa o nome falado com uma maquina cadastrada (da empresa do usuario).
+    est = banco.listar_estrutura(empresa_id)
+    maqs = [(m, s) for e in est for s in e.get("setores", []) for m in s.get("maquinas", [])]
+    alvo = (nome or "").strip().lower()
+    for m, s in maqs:
+        if m["nome"].strip().lower() == alvo:
+            return m, s
+    for m, s in maqs:
+        if alvo and (alvo in m["nome"].lower() or m["nome"].lower() in alvo):
+            return m, s
+    return None, None
+
+def processar_fluxo(tok, pergunta, usuario):
+    # Devolve um 'plano' se esta mensagem inicia OU continua um fluxo de acao; senao None.
+    if not tok:
+        return None
+    msg = (pergunta or "").strip()
+    estado = FLUXO.get(tok)
+
+    if estado is None:
+        if _GATILHO_REGISTRAR.search(msg):
+            FLUXO[tok] = {"passo": "maquina", "dados": {}}
+            return _plano_fluxo("Vamos registrar um caso. Em qual máquina? (diga 'cancelar' para desistir)")
+        return None
+
+    if _NAO.search(msg) and estado["passo"] != "confirma":
+        FLUXO.pop(tok, None)
+        return _plano_fluxo("Ok, cancelei o registro.")
+
+    passo, dados = estado["passo"], estado["dados"]
+    if passo == "maquina":
+        m, s = _resolver_maquina(msg, usuario.get("empresa_id"))
+        if not m:
+            return _plano_fluxo(f"Não encontrei a máquina “{msg}”. Diga o nome como está no cadastro, ou 'cancelar'.")
+        dados.update(maquina_id=m["id"], maquina=m["nome"], setor=s["nome"])
+        estado["passo"] = "defeito"
+        return _plano_fluxo(f"Máquina: {m['nome']}. Qual é o defeito?")
+    if passo == "defeito":
+        dados["defeito"] = msg
+        estado["passo"] = "solucao"
+        return _plano_fluxo("Anotado. E qual foi a solução (o que resolveu)?")
+    if passo == "solucao":
+        dados["solucao"] = msg
+        estado["passo"] = "confirma"
+        resumo = (f"Máquina: {dados['maquina']}\nDefeito: {dados['defeito']}\nSolução: {dados['solucao']}")
+        return _plano_fluxo("Confere o caso:\n" + resumo + "\n\nPosso registrar? (sim / não)")
+    if passo == "confirma":
+        if _SIM.search(msg):
+            try:
+                n = banco.inserir(maquina=dados["maquina"], defeito=dados["defeito"],
+                                  solucao=dados["solucao"], tecnico=usuario["nome"],
+                                  setor=dados.get("setor", ""), maquina_id=dados.get("maquina_id"))
+            except Exception as e:
+                FLUXO.pop(tok, None)
+                print(f"[erro] registrar caso: {e}", file=sys.stderr)
+                return _plano_fluxo("Deu um erro ao registrar. Tente de novo mais tarde.")
+            FLUXO.pop(tok, None)
+            return _plano_fluxo(f"Pronto! Registrei como CASO {n:03d}. Já dá para consultar.")
+        if _NAO.search(msg):
+            FLUXO.pop(tok, None)
+            return _plano_fluxo("Beleza, não registrei. É só pedir de novo quando quiser.")
+        return _plano_fluxo("Só confirmando: posso registrar o caso? Responda 'sim' ou 'não'.")
+
+    FLUXO.pop(tok, None)   # estado inesperado: reseta
+    return None
+
 class Handler(BaseHTTPRequestHandler):
     def _json(self, obj, cookie=None):
         self.send_response(200)
@@ -259,6 +340,7 @@ class Handler(BaseHTTPRequestHandler):
             if tok:
                 SESSOES.pop(tok, None)
                 HISTORICO.pop(tok, None)
+                FLUXO.pop(tok, None)
             self._json({"ok": True}, cookie="sessao=; Path=/; Max-Age=0"); return
 
         # --- daqui para baixo, precisa estar logado ---
@@ -384,14 +466,16 @@ class Handler(BaseHTTPRequestHandler):
             # os pedacos do texto conforme o modelo gera — a resposta aparece aos poucos.
             pergunta = corpo.get("pergunta", "")
             tok = self._token()
-            hist = HISTORICO.get(tok, [])
-            try:
-                plano = preparar_consulta(pergunta, usuario.get("empresa_id"), hist)
-            except Exception as e:
-                print(f"[erro] /perguntar (preparo): {e}", file=sys.stderr)
-                self._json({"resposta": "Nao consegui falar com a IA. O Ollama esta rodando?",
-                            "fonte": None, "fonte_manual": None, "segmento": None})
-                return
+            plano = processar_fluxo(tok, pergunta, usuario)   # acao guiada tem prioridade sobre o RAG
+            if plano is None:
+                hist = HISTORICO.get(tok, [])
+                try:
+                    plano = preparar_consulta(pergunta, usuario.get("empresa_id"), hist)
+                except Exception as e:
+                    print(f"[erro] /perguntar (preparo): {e}", file=sys.stderr)
+                    self._json({"resposta": "Nao consegui falar com a IA. O Ollama esta rodando?",
+                                "fonte": None, "fonte_manual": None, "segmento": None})
+                    return
             self.send_response(200)
             self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
             self.send_header("Cache-Control", "no-cache")
@@ -401,7 +485,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write((json.dumps(obj, ensure_ascii=False) + "\n").encode("utf-8"))
                 self.wfile.flush()
             try:
-                _envia({"tipo": "meta", "segmento": plano["segmento"],
+                aviso = (plano.get("intencao") == "pergunta" and not plano["fonte"] and not plano["fonte_manual"])
+                _envia({"tipo": "meta", "segmento": plano["segmento"], "aviso": aviso,
                         "fonte": plano["fonte"], "fonte_manual": plano["fonte_manual"]})
                 partes = []
                 if plano["prompt"]:
@@ -418,7 +503,7 @@ class Handler(BaseHTTPRequestHandler):
                                          achou, f["numero"] if f else None,
                                          empresa_id=usuario.get("empresa_id"))
                 # memoria da conversa (por sessao) para perguntas de acompanhamento
-                if tok and resposta_final:
+                if tok and resposta_final and not plano.get("fluxo"):
                     h = HISTORICO.setdefault(tok, [])
                     h.append(("user", pergunta)); h.append(("assistant", resposta_final))
                     del h[:-MAX_HIST]
